@@ -4,7 +4,7 @@
 
 export type CaptureMode = 'selection' | 'image' | 'viewport' | 'fullpage';
 
-export type EditorTool = 'arrow' | 'line' | 'text' | 'step' | 'pen' | 'crop';
+export type EditorTool = 'arrow' | 'line' | 'text' | 'step' | 'pen' | 'crop' | 'redact';
 
 export type LineSubtype = 'underline' | 'highlighter';
 

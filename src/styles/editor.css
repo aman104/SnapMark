@@ -69,6 +69,13 @@
     max-width: 100%;
     overflow-x: auto;
   }
+  .toolbar-left-group {
+    max-width: 100%;
+  }
+  #cluster-primary-tools,
+  .toolbar-cluster-properties:has(#redact-mode-picker) {
+    flex-wrap: wrap;
+  }
   .toolbar-right-group {
     width: 100%;
     min-width: 0;
@@ -165,6 +172,19 @@
   z-index: 25;
 }
 
+#redact-drag-outline {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1px dashed white;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.75);
+}
+
+.redact-mode-help {
+  color: var(--color-ink-muted);
+  font-size: 11px;
+}
+
 .crop-floating-actions {
   position: absolute;
   pointer-events: auto;
@@ -238,7 +258,8 @@
   margin: 0 auto var(--space-lg) auto;
 }
 
-#download-status[hidden] {
+#download-status[hidden],
+#redact-preview-status[hidden] {
   display: none;
 }
 
