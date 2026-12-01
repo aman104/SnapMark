@@ -5,6 +5,7 @@ import type {
   ArrowAnnotation,
   CaptureSession,
   CssRect,
+  ImageBorder,
   LineAnnotation,
   MockCaptureMetadata,
   PenAnnotation,
@@ -514,6 +515,7 @@ export function renderCanvasStage(
   displayScale = 1,
   cropOffsetCss: { x: number; y: number } = { x: 0, y: 0 },
   cropDraftRect: CssRect | null = null,
+  imageBorder: ImageBorder | null = null,
 ): void {
   const physicalWidth = Math.round(metadata.cssWidth * metadata.dpr);
   const physicalHeight = Math.round(metadata.cssHeight * metadata.dpr);
@@ -607,9 +609,35 @@ export function renderCanvasStage(
       drawStepAnnotation(ctx, item, isSelected);
     } else if (item.type === 'pen') {
       drawPenAnnotation(ctx, item, isSelected);
+    } else if (item.type === 'rectangle') {
+      ctx.save();
+      ctx.strokeStyle = item.color;
+      ctx.lineWidth = item.strokeWidth;
+      ctx.strokeRect(item.x, item.y, item.width, item.height);
+      if (isSelected) {
+        const margin = item.strokeWidth / 2 + 2;
+        ctx.strokeStyle = '#007AFF';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(item.x - margin, item.y - margin, item.width + 2 * margin, item.height + 2 * margin);
+      }
+      ctx.restore();
     }
   }
   ctx.restore();
+
+  if (imageBorder) {
+    const thickness = Math.round(imageBorder.strokeWidth * metadata.dpr);
+    const horizontalThickness = Math.min(thickness, physicalHeight);
+    const verticalThickness = Math.min(thickness, physicalWidth);
+    ctx.save();
+    ctx.fillStyle = imageBorder.color;
+    ctx.fillRect(0, 0, physicalWidth, horizontalThickness);
+    ctx.fillRect(0, physicalHeight - horizontalThickness, physicalWidth, horizontalThickness);
+    ctx.fillRect(0, 0, verticalThickness, physicalHeight);
+    ctx.fillRect(physicalWidth - verticalThickness, 0, verticalThickness, physicalHeight);
+    ctx.restore();
+  }
 
   applyCoverRedactions(ctx, redactions.cover);
   if (hasRedactions && ctx.isContextLost?.()) {
