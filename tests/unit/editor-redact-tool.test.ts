@@ -121,6 +121,10 @@ describe('Redact tool', () => {
       expect(redactions()).toEqual([]);
       expect(controller.getState().historyStack).toHaveLength(originalHistory);
       expect(outline().hidden).toBe(true);
+      if (action === 'tool change') {
+        expect(button('#btn-download-png').disabled).toBe(true);
+        controller.setTool('arrow');
+      }
       expect(button('#btn-download-png').disabled).toBe(false);
     },
   );

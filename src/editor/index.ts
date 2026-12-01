@@ -207,6 +207,7 @@ export function initEditor(
     redactionMode: 'blur',
   };
 
+  let sourceMetadata = initialMetadata;
   let baseDrawable: CanvasImageSource | null = null;
   let placedFrameDrawables: PlacedFrameDrawable[] = [];
   let activeInteraction: ActiveCanvasInteraction | null = null;
@@ -360,13 +361,17 @@ export function initEditor(
     notifyAndRender();
   }
 
+  function getStageMetadata(): MockCaptureMetadata {
+    return state.activeTool === 'crop' ? sourceMetadata : state.metadata;
+  }
+
   function getStageDisplayScale(): number {
     const stage = container.querySelector<HTMLElement>('#editor-stage');
     const stageWidth = stage?.clientWidth ?? 0;
     if (stageWidth <= 24) {
       return 1;
     }
-    return computeFitToWidthScale(state.metadata.cssWidth, stageWidth - 24);
+    return computeFitToWidthScale(getStageMetadata().cssWidth, stageWidth - 24);
   }
 
   function syncFloatingCropActions(): void {
@@ -386,8 +391,8 @@ export function initEditor(
     }
 
     const displayScale = getStageDisplayScale();
-    const canvasDisplayW = Math.round(state.metadata.cssWidth * displayScale);
-    const canvasDisplayH = Math.round(state.metadata.cssHeight * displayScale);
+    const canvasDisplayW = Math.round(sourceMetadata.cssWidth * displayScale);
+    const canvasDisplayH = Math.round(sourceMetadata.cssHeight * displayScale);
     const rightPx = Math.round((rect.x + rect.width) * displayScale);
     const bottomPx = Math.round((rect.y + rect.height) * displayScale);
     const anchorLeft = Math.max(150, Math.min(canvasDisplayW - 4, rightPx));
@@ -465,18 +470,23 @@ export function initEditor(
     const canvas = container.querySelector<HTMLCanvasElement>('#editor-canvas');
     redactionPreviewFailed = false;
     if (canvas) {
+      const editingCrop = state.activeTool === 'crop';
+      const { x, y } = state.cropOffsetCss;
+      const annotations = editingCrop && (x !== 0 || y !== 0)
+        ? state.annotations.map((item) => moveAnnotationByDelta(item, x, y))
+        : state.annotations;
       try {
         renderCanvasStage(
           canvas,
-          state.metadata,
-          state.annotations,
+          getStageMetadata(),
+          annotations,
           state.selectedAnnotationId,
           baseDrawable,
           placedFrameDrawables,
           displayScale,
-          state.cropOffsetCss,
+          editingCrop ? undefined : state.cropOffsetCss,
           state.cropDraftRect,
-          state.imageBorder,
+          editingCrop && !state.cropDraftRect ? null : state.imageBorder,
         );
       } catch (error) {
         if (!state.annotations.some((item) => item.type === 'redaction')) throw error;
@@ -777,7 +787,7 @@ export function initEditor(
   }
 
   function renderToolbarHtml(): string {
-    const canUndo = state.historyStack.length > 0;
+    const canUndo = state.activeTool === 'crop' || state.historyStack.length > 0;
     const hasSelection = state.selectedAnnotationId !== null;
     return `
         <header class="editor-toolbar" role="toolbar" aria-label="SnapMark editor toolbar">
@@ -1041,15 +1051,20 @@ export function initEditor(
       commitActiveTextDraft();
     }
     if (tool === 'crop') {
-      if (state.activeTool !== 'crop') {
-        previousToolBeforeCrop = state.activeTool;
-      }
+      if (state.activeTool === 'crop' || state.prototypeState === 'empty') return;
+      previousToolBeforeCrop = state.activeTool;
+      activeInteraction = null;
       state.activeTool = 'crop';
       state.selectedAnnotationId = null;
-      state.cropDraftRect = null;
+      const { x, y } = state.cropOffsetCss;
+      const { cssWidth, cssHeight } = state.metadata;
+      const cropped = x !== 0 || y !== 0 ||
+        cssWidth !== sourceMetadata.cssWidth || cssHeight !== sourceMetadata.cssHeight;
+      state.cropDraftRect = cropped ? { x, y, width: cssWidth, height: cssHeight } : null;
       notifyAndRender();
       return;
     }
+    if (state.activeTool === 'crop') activeInteraction = null;
     state.cropDraftRect = null;
     previousToolBeforeCrop = tool;
     state.activeTool = tool;
@@ -1060,37 +1075,37 @@ export function initEditor(
 
   function applyCrop(): void {
     const rect = state.cropDraftRect;
-    if (!rect || rect.width < 8 || rect.height < 8) {
+    if (state.activeTool !== 'crop' || !rect || rect.width < 8 || rect.height < 8) {
       return;
     }
-    const cropX = Math.max(0, Math.round(rect.x));
-    const cropY = Math.max(0, Math.round(rect.y));
-    const cropW = Math.max(8, Math.min(state.metadata.cssWidth - cropX, Math.round(rect.width)));
-    const cropH = Math.max(8, Math.min(state.metadata.cssHeight - cropY, Math.round(rect.height)));
+    const start = clampToCanvas({ x: Math.round(rect.x), y: Math.round(rect.y) });
+    const right = rect.x + rect.width;
+    const bottom = rect.y + rect.height;
+    const end = clampToCanvas({
+      x: right >= sourceMetadata.cssWidth ? sourceMetadata.cssWidth : Math.round(right),
+      y: bottom >= sourceMetadata.cssHeight ? sourceMetadata.cssHeight : Math.round(bottom),
+    });
+    const cssWidth = end.x - start.x;
+    const cssHeight = end.y - start.y;
+    if (cssWidth < 8 || cssHeight < 8) return;
 
-    pushHistorySnapshot(true);
-    state.annotations = state.annotations.map((item) =>
-      moveAnnotationByDelta(item, -cropX, -cropY),
-    );
-    state.cropOffsetCss = {
-      x: state.cropOffsetCss.x + cropX,
-      y: state.cropOffsetCss.y + cropY,
-    };
-    state.metadata = {
-      ...state.metadata,
-      cssWidth: cropW,
-      cssHeight: cropH,
-    };
-    state.cropDraftRect = null;
-    state.activeTool = previousToolBeforeCrop;
-    state.selectedAnnotationId = null;
-    notifyAndRender();
+    const dx = state.cropOffsetCss.x - start.x;
+    const dy = state.cropOffsetCss.y - start.y;
+    if (dx !== 0 || dy !== 0 ||
+      cssWidth !== state.metadata.cssWidth || cssHeight !== state.metadata.cssHeight) {
+      pushHistorySnapshot(true);
+      state.annotations = state.annotations.map((item) => moveAnnotationByDelta(item, dx, dy));
+      state.cropOffsetCss = start;
+      state.metadata = { ...state.metadata, cssWidth, cssHeight };
+    }
+    cancelCrop();
   }
 
   function cancelCrop(): void {
+    activeInteraction = null;
     state.cropDraftRect = null;
-    redrawCanvasOnly();
-    refreshToolbarOnly();
+    state.activeTool = previousToolBeforeCrop;
+    notifyAndRender();
   }
 
   function setColor(value: unknown): void {
@@ -1198,6 +1213,10 @@ export function initEditor(
   }
 
   function undo(): void {
+    if (state.activeTool === 'crop') {
+      cancelCrop();
+      return;
+    }
     if (isOutlineDrag(activeInteraction)) {
       cancelOutlineDrag();
       return;
@@ -1249,6 +1268,10 @@ export function initEditor(
 
   function resetCaptureGeometry(): void {
     cancelOutlineDrag();
+    if (state.activeTool === 'crop') {
+      activeInteraction = null;
+      state.activeTool = previousToolBeforeCrop;
+    }
     stageHistory.length = 0;
     state.imageBorder = null;
     state.cropOffsetCss = { x: 0, y: 0 };
@@ -1265,6 +1288,7 @@ export function initEditor(
     state.prototypeState = 'default';
     state.captureMode = mode;
     state.metadata = getMockCaptureMetadata(mode);
+    sourceMetadata = state.metadata;
     state.annotations = cloneAnnotations(getInitialMockAnnotations(mode));
     historyManager.reset([cloneAnnotations(state.annotations.slice(0, -1))]);
     stageHistory.push({ geometry: null, imageBorder: null });
@@ -1299,6 +1323,7 @@ export function initEditor(
       dpr,
       highlightApplied: false,
     };
+    sourceMetadata = state.metadata;
     state.annotations = [];
     historyManager.reset([]);
     syncHistoryState();
@@ -1307,7 +1332,7 @@ export function initEditor(
   }
 
   function isDownloadBlocked(): boolean {
-    return state.prototypeState === 'empty' ||
+    return state.prototypeState === 'empty' || state.activeTool === 'crop' ||
       isOutlineDrag(activeInteraction) || redactionPreviewFailed;
   }
 
@@ -1542,7 +1567,9 @@ export function initEditor(
           state.cropOffsetCss,
           state.imageBorder,
         ).then(async () => {
-          const canClose = (): boolean => !activeTextDraft && !activeInteraction && getExportState() === exportedState;
+          const canClose = (): boolean =>
+            state.activeTool !== 'crop' && !activeTextDraft && !activeInteraction &&
+            getExportState() === exportedState;
           if (!canClose()) {
             downloadError = 'changed';
             return;
@@ -1688,8 +1715,9 @@ export function initEditor(
       return { x: event.clientX, y: event.clientY };
     }
     const rect = canvas.getBoundingClientRect();
-    const scaleX = rect.width > 0 ? state.metadata.cssWidth / rect.width : 1;
-    const scaleY = rect.height > 0 ? state.metadata.cssHeight / rect.height : 1;
+    const { cssWidth, cssHeight } = getStageMetadata();
+    const scaleX = rect.width > 0 ? cssWidth / rect.width : 1;
+    const scaleY = rect.height > 0 ? cssHeight / rect.height : 1;
     return {
       x: (event.clientX - rect.left) * scaleX,
       y: (event.clientY - rect.top) * scaleY,
@@ -1697,9 +1725,10 @@ export function initEditor(
   }
 
   function clampToCanvas(point: Point2D): Point2D {
+    const { cssWidth, cssHeight } = getStageMetadata();
     return {
-      x: Math.max(0, Math.min(state.metadata.cssWidth, point.x)),
-      y: Math.max(0, Math.min(state.metadata.cssHeight, point.y)),
+      x: Math.max(0, Math.min(cssWidth, point.x)),
+      y: Math.max(0, Math.min(cssHeight, point.y)),
     };
   }
 
@@ -1724,12 +1753,16 @@ export function initEditor(
       ['s', midX, y + height],
       ['w', x, midY],
     ];
+    let handle: CropResizeHandle | null = null;
+    let nearest = tolerance;
     for (const [role, hx, hy] of points) {
-      if (Math.hypot(pt.x - hx, pt.y - hy) <= tolerance) {
-        return role;
+      const distance = Math.hypot(pt.x - hx, pt.y - hy);
+      if (distance <= tolerance && (handle === null || distance < nearest)) {
+        nearest = distance;
+        handle = role;
       }
     }
-    return null;
+    return handle;
   }
 
   function getCursorForCropHandle(handle: CropResizeHandle): string {
@@ -2021,7 +2054,7 @@ export function initEditor(
       const { handle, originRect, startPoint } = activeInteraction;
       const dx = pt.x - startPoint.x;
       const dy = pt.y - startPoint.y;
-      const minSize = 16;
+      const minSize = 8;
       let left = originRect.x;
       let top = originRect.y;
       let right = originRect.x + originRect.width;
@@ -2032,7 +2065,7 @@ export function initEditor(
       }
       if (handle.includes('e')) {
         right = Math.min(
-          state.metadata.cssWidth,
+          sourceMetadata.cssWidth,
           Math.max(left + minSize, originRect.x + originRect.width + dx),
         );
       }
@@ -2041,7 +2074,7 @@ export function initEditor(
       }
       if (handle.includes('s')) {
         bottom = Math.min(
-          state.metadata.cssHeight,
+          sourceMetadata.cssHeight,
           Math.max(top + minSize, originRect.y + originRect.height + dy),
         );
       }
@@ -2065,8 +2098,8 @@ export function initEditor(
       if (rect) {
         const dx = pt.x - activeInteraction.lastPoint.x;
         const dy = pt.y - activeInteraction.lastPoint.y;
-        const maxX = Math.max(0, state.metadata.cssWidth - rect.width);
-        const maxY = Math.max(0, state.metadata.cssHeight - rect.height);
+        const maxX = Math.max(0, sourceMetadata.cssWidth - rect.width);
+        const maxY = Math.max(0, sourceMetadata.cssHeight - rect.height);
         state.cropDraftRect = {
           ...rect,
           x: Math.max(0, Math.min(maxX, rect.x + dx)),
@@ -2079,14 +2112,8 @@ export function initEditor(
     }
 
     if (activeInteraction.kind === 'crop') {
-      const clampedX = Math.max(0, Math.min(state.metadata.cssWidth, pt.x));
-      const clampedY = Math.max(0, Math.min(state.metadata.cssHeight, pt.y));
-      state.cropDraftRect = {
-        x: Math.min(activeInteraction.startPoint.x, clampedX),
-        y: Math.min(activeInteraction.startPoint.y, clampedY),
-        width: Math.abs(clampedX - activeInteraction.startPoint.x),
-        height: Math.abs(clampedY - activeInteraction.startPoint.y),
-      };
+      const clamped = clampToCanvas(pt);
+      state.cropDraftRect = getDragRect(activeInteraction.startPoint, clamped);
       const dimLabel = container.querySelector<HTMLElement>('#crop-dimensions-label');
       const applyBtn = container.querySelector<HTMLButtonElement>('#btn-apply-crop');
       const hasValid =
@@ -2364,6 +2391,7 @@ export function initEditor(
         dpr: session.dpr,
         highlightApplied: false,
       };
+      sourceMetadata = state.metadata;
       state.annotations = [];
       historyManager.reset([]);
       syncHistoryState();
@@ -2416,7 +2444,7 @@ export function initEditor(
     }
 
     if (state.activeTool === 'crop') {
-      if (event.key === 'Enter') {
+      if (event.key === 'Enter' && !(target instanceof HTMLButtonElement)) {
         event.preventDefault();
         applyCrop();
         return;
