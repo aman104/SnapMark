@@ -96,6 +96,43 @@ describe('Task 005: Vector editor 56px top toolbar and contextual controls', () 
     expect(controller.getState().annotations.length).toBe(initialCount - 1);
   });
 
+  it('keeps native picker previews out of history and adds one undo step per committed color', () => {
+    const container = document.body.appendChild(document.createElement('div'));
+    try {
+      const controller = initEditor(container, { initialSearch: '?mode=viewport' });
+      const pink = container.querySelector<HTMLButtonElement>('[data-color="#EC7886"]');
+      pink!.click();
+      expect(container.querySelector('[data-color="#EC7886"]')?.getAttribute('aria-pressed')).toBe('true');
+
+      const picker = container.querySelector<HTMLInputElement>('#custom-color')!;
+      picker.focus();
+      const initialHistoryLength = controller.getState().historyStack.length;
+      for (const value of ['#778899', '#abc123']) {
+        picker.value = value;
+        picker.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      expect(container.querySelector('#custom-color')).toBe(picker);
+      expect(controller.getState().historyStack).toHaveLength(initialHistoryLength);
+      expect(controller.getState().annotations[0]).toHaveProperty('color', '#EC7886');
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+
+      expect(controller.getState().annotations[0]).toHaveProperty('color', '#ABC123');
+      expect(controller.getState().historyStack).toHaveLength(initialHistoryLength + 1);
+      expect(container.querySelector('.color-swatch[aria-pressed="true"]')).toBeNull();
+      expect(document.activeElement).toBe(container.querySelector('#custom-color'));
+      container.querySelector('#custom-color')?.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(controller.getState().historyStack).toHaveLength(initialHistoryLength + 1);
+
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'z', ctrlKey: true, bubbles: true,
+      }));
+      expect(controller.getState().annotations[0]).toHaveProperty('color', '#EC7886');
+      expect(controller.getState().historyStack).toHaveLength(initialHistoryLength);
+    } finally {
+      container.remove();
+    }
+  });
+
   it('closes the editor through the accessible close control', () => {
     const container = document.createElement('div');
     const onClose = vi.fn();

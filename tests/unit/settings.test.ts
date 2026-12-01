@@ -45,12 +45,19 @@ describe('Task 008: Persistent user settings wrapper for chrome.storage.local', 
       highlightSelectionBeforeCapture: 'yes-please',
       selectionPaddingPx: -50,
       activeTool: 'paintbrush',
-      activeColor: '#123456',
+      activeColor: '#12345g',
       strokeWidth: 99,
       textStyleMode: 'shadow-3d',
     });
 
     expect(sanitized).toEqual(DEFAULT_USER_SETTINGS);
+  });
+
+  it('round-trips an arbitrary hex color and normalizes its letter case', async () => {
+    await updateUserSettings({ activeColor: '#123abc' });
+    expect((await loadUserSettings()).activeColor).toBe('#123ABC');
+    expect(sanitizeUserSettings({ activeColor: '#007aff' }).activeColor).toBe('#007AFF');
+    expect(sanitizeUserSettings({ activeColor: '#123abc\n' }).activeColor).toBe('#FF3B30');
   });
 
   it('reads and writes through chrome.storage.local when available in the extension runtime', async () => {

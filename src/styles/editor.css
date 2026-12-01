@@ -51,6 +51,26 @@
   gap: var(--space-md);
 }
 
+#custom-color {
+  width: 24px;
+  height: 24px;
+  padding: 2px;
+  flex: 0 0 24px;
+  border: 1px solid var(--color-hairline-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-elevated);
+  cursor: pointer;
+}
+
+#custom-color::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+#custom-color::-webkit-color-swatch {
+  border: 0;
+  border-radius: var(--radius-pill);
+}
+
 .toolbar-right-group {
   margin-left: auto;
   max-width: 100%;
@@ -73,8 +93,12 @@
     max-width: 100%;
   }
   #cluster-primary-tools,
-  .toolbar-cluster-properties:has(#redact-mode-picker) {
+  .toolbar-cluster-properties {
     flex-wrap: wrap;
+  }
+  .toolbar-cluster-properties .color-swatch-tray {
+    flex-wrap: wrap;
+    max-width: 100%;
   }
   .toolbar-right-group {
     width: 100%;
