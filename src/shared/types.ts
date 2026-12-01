@@ -4,11 +4,13 @@
 
 export type CaptureMode = 'selection' | 'image' | 'viewport' | 'fullpage';
 
-export type EditorTool = 'arrow' | 'line' | 'text' | 'step' | 'pen' | 'crop';
+export type EditorTool = 'arrow' | 'line' | 'text' | 'step' | 'pen' | 'crop' | 'redact';
 
 export type LineSubtype = 'underline' | 'highlighter';
 
 export type TextStyleMode = 'background' | 'outline' | 'plain';
+
+export type RedactionMode = 'blur' | 'cover';
 
 export type StrokeWidth = 2 | 4 | 8;
 
@@ -106,12 +108,19 @@ export interface PenAnnotation {
   strokeWidth: StrokeWidth;
 }
 
+export interface RedactionAnnotation extends CssRect {
+  id: string;
+  type: 'redaction';
+  mode: RedactionMode;
+}
+
 export type AnnotationItem =
   | ArrowAnnotation
   | LineAnnotation
   | TextAnnotation
   | StepAnnotation
-  | PenAnnotation;
+  | PenAnnotation
+  | RedactionAnnotation;
 
 export interface UserSettings {
   highlightSelectionBeforeCapture: boolean;

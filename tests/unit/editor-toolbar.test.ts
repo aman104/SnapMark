@@ -81,13 +81,13 @@ describe('Task 005: Vector editor 56px top toolbar and contextual controls', () 
       .querySelector<HTMLButtonElement>('[data-color="#FFCC00"]')
       ?.click();
     expect(controller.getState().activeColor).toBe('#FFCC00');
-    expect(controller.getState().annotations[0]?.color).toBe('#FFCC00');
+    expect(controller.getState().annotations[0]).toHaveProperty('color', '#FFCC00');
 
     // Undo via Ctrl+Z restores #FF3B30
     window.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }),
     );
-    expect(controller.getState().annotations[0]?.color).toBe('#FF3B30');
+    expect(controller.getState().annotations[0]).toHaveProperty('color', '#FF3B30');
 
     // Delete selected annotation
     container
