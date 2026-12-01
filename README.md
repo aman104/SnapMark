@@ -54,7 +54,9 @@ Annotations are applied to the image at export. Use multi-step **Undo (`Ctrl+Z` 
 - **Text (`3`)** — In-canvas text input aligned directly with the rendered text (no position shift on commit), double-click to re-edit, single click-off to commit and deselect, and 3 readability styles: **Plain** (default), **Background**, and **Outline**.
 - **Numbered Step Badges (`4`)** — Click to place auto-incrementing circular step markers (`1`, `2`, `3`, …) in your chosen background color with automatic contrasting digit color. Edit any step's number via the toolbar (`− / input / +`) or double-click.
 - **Freehand Pen (`5`)** — Smooth freehand drawing with endpoint selection handles, recoloring, thickness switching (`8 / 4 / 2 px`), and dragging.
-- **Interactive Crop (`C`)** — Drag to crop, resize with **8 corner/edge handles**, drag inside to reposition, view live pixel dimensions, confirm via floating **Apply / Cancel** buttons (`Enter` / `Esc`), and undo crops with `Ctrl+Z` / `Cmd+Z`.
+- **Annotation colors** — Choose the pink swatch (`#EC7886`) or open **Custom color** to pick your own color. The editor remembers your last choice.
+- **Rectangle & Border** — Drag with **Rectangle** to draw an outline with no fill. Click the outline to adjust its color or width. In the same tool, toggle **Border** to add or remove a frame inside the current crop edges. Both support 2, 4, or 8 px and are included in the exported PNG.
+- **Interactive Crop (`C`)** — Drag to crop, resize with **8 corner/edge handles**, or drag inside to reposition. Use **Apply** (`Enter`) to commit or **Cancel** (`Esc`) to keep the previous view. Reopen **Crop** in the same editor tab to shrink or expand the crop within the original capture. The annotations stay aligned and the frame follows the new edges. Apply or cancel before downloading.
 - **Redact** — Select **Blur** to soften details or **Cover** to hide sensitive information with a solid fill, then drag a rectangle. Press `Esc` to cancel the current drag or `Ctrl+Z` / `Cmd+Z` to undo a completed redaction. Both effects stay in place after cropping and are included in the exported PNG.
 - **One-Click PNG Export** — Exports a flattened HiDPI PNG named `<domain>_YYYY-MM-DD_HH-mm.png` and automatically closes the editor tab once Chrome confirms the download completed.
 
@@ -93,9 +95,9 @@ npm run build
 | `Enter` / `Esc` | Area Selection / Crop | Apply selection / Cancel |
 | `1` / `2` / `3` / `4` / `5` / `C` | Editor | Switch tool: **Arrow**, **Line/Highlighter**, **Text**, **Step numbers**, **Pen**, **Crop** |
 | `Shift` *(hold)* | Editor | Lock horizontal axis when drawing or adjusting Arrow/Line |
-| `Ctrl + Z` / `Cmd + Z` | Editor | Undo last action (including crop & step edits) |
+| `Ctrl + Z` / `Cmd + Z` | Editor | Undo the last edit, including an applied crop or border change. In Crop, close the draft. |
 | `Delete` / `Backspace` | Editor | Delete selected annotation |
-| `Esc` | Editor | Deselect active annotation / clear crop box / cancel a redaction drag |
+| `Esc` | Editor | Deselect an annotation, cancel a Rectangle or Redact drag, or close Crop and restore the previous view. |
 | `Ctrl + V` / `Cmd + V` | Editor (empty state) | Paste image from clipboard |
 
 ---
