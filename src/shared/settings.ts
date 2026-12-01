@@ -15,6 +15,7 @@ const VALID_TOOLS: ReadonlySet<EditorTool> = new Set([
   'text',
   'step',
   'pen',
+  'rectangle',
 ]);
 const VALID_STROKE_WIDTHS: ReadonlySet<StrokeWidth> = new Set(
   STROKE_WIDTHS.map((s) => s.value),

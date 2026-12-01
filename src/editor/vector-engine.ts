@@ -155,6 +155,18 @@ export function hitTestAnnotationBody(
           return item;
         }
       }
+    } else if (item.type === 'rectangle') {
+      const { x, y, width, height, strokeWidth } = item;
+      const dx = cssX - x;
+      const dy = cssY - y;
+      const tolerance = strokeWidth / 2 + 6;
+      if (
+        dx >= -tolerance && dx <= width + tolerance &&
+        dy >= -tolerance && dy <= height + tolerance &&
+        Math.min(Math.abs(dx), Math.abs(dx - width), Math.abs(dy), Math.abs(dy - height)) <= tolerance
+      ) {
+        return item;
+      }
     } else if (item.type === 'text') {
       const bounds = getTextAnnotationBounds(item);
       if (

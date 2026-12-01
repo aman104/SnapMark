@@ -4,7 +4,7 @@
 
 export type CaptureMode = 'selection' | 'image' | 'viewport' | 'fullpage';
 
-export type EditorTool = 'arrow' | 'line' | 'text' | 'step' | 'pen' | 'crop' | 'redact';
+export type EditorTool = 'arrow' | 'line' | 'text' | 'step' | 'pen' | 'rectangle' | 'crop' | 'redact';
 
 export type LineSubtype = 'underline' | 'highlighter';
 
@@ -108,13 +108,24 @@ export interface RedactionAnnotation extends CssRect {
   mode: RedactionMode;
 }
 
+export interface ImageBorder {
+  color: AnnotationColor;
+  strokeWidth: StrokeWidth;
+}
+
+export interface RectangleAnnotation extends CssRect, ImageBorder {
+  id: string;
+  type: 'rectangle';
+}
+
 export type AnnotationItem =
   | ArrowAnnotation
   | LineAnnotation
   | TextAnnotation
   | StepAnnotation
   | PenAnnotation
-  | RedactionAnnotation;
+  | RedactionAnnotation
+  | RectangleAnnotation;
 
 export interface UserSettings {
   highlightSelectionBeforeCapture: boolean;

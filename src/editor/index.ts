@@ -23,10 +23,12 @@ import type {
   CssRect,
   EditorPrototypeState,
   EditorTool,
+  ImageBorder,
   LineAnnotation,
   LineSubtype,
   MockCaptureMetadata,
   PenAnnotation,
+  RectangleAnnotation,
   RedactionMode,
   StepAnnotation,
   StrokeWidth,
@@ -70,6 +72,7 @@ export interface EditorState {
   lineStrokeWidth: StrokeWidth;
   textStyleMode: TextStyleMode;
   annotations: AnnotationItem[];
+  imageBorder: ImageBorder | null;
   historyStack: AnnotationItem[][];
   selectedAnnotationId: string | null;
   warningDismissed: boolean;
@@ -108,6 +111,11 @@ function cloneAnnotations(items: AnnotationItem[]): AnnotationItem[] {
 
 type CropResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 
+type OutlineDrag = { startPoint: Point2D; endPoint: Point2D } & (
+  | { kind: 'redact'; mode: RedactionMode }
+  | { kind: 'rectangle'; style: ImageBorder }
+);
+
 type ActiveCanvasInteraction =
   | {
       kind: 'handle';
@@ -138,12 +146,7 @@ type ActiveCanvasInteraction =
       kind: 'crop';
       startPoint: Point2D;
     }
-  | {
-      kind: 'redact';
-      startPoint: Point2D;
-      endPoint: Point2D;
-      mode: RedactionMode;
-    }
+  | OutlineDrag
   | {
       kind: 'crop-move';
       lastPoint: Point2D;
@@ -154,6 +157,10 @@ type ActiveCanvasInteraction =
       originRect: CssRect;
       startPoint: Point2D;
     };
+
+function isOutlineDrag(interaction: ActiveCanvasInteraction | null): interaction is OutlineDrag {
+  return interaction?.kind === 'redact' || interaction?.kind === 'rectangle';
+}
 
 export function initEditor(
   container: HTMLElement,
@@ -186,6 +193,7 @@ export function initEditor(
     lineStrokeWidth: DEFAULT_LINE_STROKE_WIDTH,
     textStyleMode: DEFAULT_USER_SETTINGS.textStyleMode,
     annotations: cloneAnnotations(initialAnnotations),
+    imageBorder: null,
     historyStack:
       initialAnnotations.length > 0
         ? [cloneAnnotations(initialAnnotations.slice(0, -1))]
@@ -235,8 +243,12 @@ export function initEditor(
     cssHeight: number;
     cropOffsetCss: { x: number; y: number };
   }
-  const geometryHistoryStack: Array<StageGeometrySnapshot | null> =
-    state.historyStack.map(() => null);
+  interface StageSnapshot {
+    geometry: StageGeometrySnapshot | null;
+    imageBorder: ImageBorder | null;
+  }
+  const stageHistory: StageSnapshot[] =
+    state.historyStack.map(() => ({ geometry: null, imageBorder: null }));
 
   const historyManager = new UndoHistoryStack(state.historyStack);
 
@@ -246,15 +258,16 @@ export function initEditor(
 
   function pushHistorySnapshot(includeGeometry = false): void {
     historyManager.pushSnapshot(state.annotations);
-    geometryHistoryStack.push(
-      includeGeometry
+    stageHistory.push({
+      geometry: includeGeometry
         ? {
             cssWidth: state.metadata.cssWidth,
             cssHeight: state.metadata.cssHeight,
             cropOffsetCss: { ...state.cropOffsetCss },
           }
         : null,
-    );
+      imageBorder: state.imageBorder ? { ...state.imageBorder } : null,
+    });
     syncHistoryState();
   }
 
@@ -412,7 +425,7 @@ export function initEditor(
     }
   }
 
-  function getRedactionRect(start: Point2D, end: Point2D): CssRect {
+  function getDragRect(start: Point2D, end: Point2D): CssRect {
     return {
       x: Math.min(start.x, end.x),
       y: Math.min(start.y, end.y),
@@ -421,26 +434,30 @@ export function initEditor(
     };
   }
 
-  function syncRedactionOutline(): void {
+  function syncDragOutline(): void {
     const outline = container.querySelector<HTMLElement>('#redact-drag-outline');
     if (!outline) return;
-    outline.hidden = activeInteraction?.kind !== 'redact';
-    if (activeInteraction?.kind !== 'redact') return;
+    const drag = activeInteraction;
+    outline.hidden = !isOutlineDrag(drag);
+    if (!isOutlineDrag(drag)) return;
 
-    const { x, y, width, height } = getRedactionRect(
-      activeInteraction.startPoint, activeInteraction.endPoint,
-    );
+    const { x, y, width, height } = getDragRect(drag.startPoint, drag.endPoint);
     const { cssWidth, cssHeight } = state.metadata;
     outline.style.left = `${100 * x / cssWidth}%`;
     outline.style.top = `${100 * y / cssHeight}%`;
     outline.style.width = `${100 * width / cssWidth}%`;
     outline.style.height = `${100 * height / cssHeight}%`;
+    outline.classList.toggle('rectangle-drag-outline', drag.kind === 'rectangle');
+    outline.style.borderColor = drag.kind === 'rectangle' ? drag.style.color : '';
+    outline.style.borderWidth = drag.kind === 'rectangle'
+      ? `${Math.max(1, drag.style.strokeWidth * getStageDisplayScale())}px`
+      : '';
   }
 
-  function cancelRedaction(): void {
-    if (activeInteraction?.kind !== 'redact') return;
+  function cancelOutlineDrag(): void {
+    if (!isOutlineDrag(activeInteraction)) return;
     activeInteraction = null;
-    syncRedactionOutline();
+    syncDragOutline();
     syncDownloadUi();
   }
 
@@ -459,6 +476,7 @@ export function initEditor(
           displayScale,
           state.cropOffsetCss,
           state.cropDraftRect,
+          state.imageBorder,
         );
       } catch (error) {
         if (!state.annotations.some((item) => item.type === 'redaction')) throw error;
@@ -467,7 +485,7 @@ export function initEditor(
       canvas.style.visibility = redactionPreviewFailed ? 'hidden' : '';
     }
     syncDownloadUi();
-    syncRedactionOutline();
+    syncDragOutline();
     syncFloatingCropActions();
   }
 
@@ -483,7 +501,7 @@ export function initEditor(
     }
     state.activeTool = selected.type;
     state.activeColor = selected.color;
-    if (selected.type === 'arrow' || selected.type === 'pen') {
+    if (selected.type === 'arrow' || selected.type === 'pen' || selected.type === 'rectangle') {
       state.strokeWidth = selected.strokeWidth;
     } else if (selected.type === 'line') {
       state.lineSubtype = selected.subtype;
@@ -497,6 +515,12 @@ export function initEditor(
     } else if (selected.type === 'text') {
       state.textStyleMode = selected.styleMode;
     }
+  }
+
+  function getRectangleStyleTarget(): RectangleAnnotation | ImageBorder | null {
+    if (state.activeTool !== 'rectangle') return null;
+    const selected = state.annotations.find((item) => item.id === state.selectedAnnotationId);
+    return selected?.type === 'rectangle' ? selected : state.imageBorder;
   }
 
   function notifyAndRender(): void {
@@ -552,16 +576,18 @@ export function initEditor(
       `;
     }
 
+    const outlineStyle = getRectangleStyleTarget();
+    const activeColor = outlineStyle?.color ?? state.activeColor;
     const swatchesHtml = ANNOTATION_COLORS.map(
       (swatch) => `
         <button
           type="button"
-          class="color-swatch ${state.activeColor === swatch.hex ? 'is-active' : ''}"
+          class="color-swatch ${activeColor === swatch.hex ? 'is-active' : ''}"
           data-color="${swatch.hex}"
           style="background-color: ${swatch.hex};"
           title="${swatch.label}"
           aria-label="Color ${swatch.label}"
-          aria-pressed="${state.activeColor === swatch.hex ? 'true' : 'false'}"
+          aria-pressed="${activeColor === swatch.hex ? 'true' : 'false'}"
         ></button>
       `,
     ).join('');
@@ -569,10 +595,11 @@ export function initEditor(
     const showStrokeWidth =
       state.activeTool === 'arrow' ||
       state.activeTool === 'pen' ||
+      state.activeTool === 'rectangle' ||
       (state.activeTool === 'line' && state.lineSubtype === 'underline');
 
     const activeWidthForTool =
-      state.activeTool === 'line' ? state.lineStrokeWidth : state.strokeWidth;
+      state.activeTool === 'line' ? state.lineStrokeWidth : outlineStyle?.strokeWidth ?? state.strokeWidth;
 
     const strokeWidthHtml = showStrokeWidth
       ? `
@@ -678,12 +705,16 @@ export function initEditor(
       <div id="color-picker" class="color-swatch-tray" role="group" aria-label="Annotation color palette">
         ${swatchesHtml}
         <input type="color" id="custom-color" aria-label="Custom color" title="Custom color"
-          value="${state.activeColor.toLowerCase()}" />
+          value="${activeColor.toLowerCase()}" />
       </div>
       ${lineSubtypeHtml}
       ${strokeWidthHtml}
       ${textStyleHtml}
       ${stepNumberHtml}
+      ${state.activeTool === 'rectangle' ? `
+        <button type="button" id="btn-toggle-border" class="btn-secondary"
+          aria-pressed="${state.imageBorder !== null}">Border</button>
+      ` : ''}
     `;
   }
 
@@ -834,6 +865,18 @@ export function initEditor(
                 </svg>
               </button>
 
+              <button
+                type="button"
+                id="tool-rectangle"
+                aria-label="Rectangle"
+                class="toolbar-tool-btn ${state.activeTool === 'rectangle' ? 'is-active' : ''}"
+                aria-pressed="${state.activeTool === 'rectangle'}"
+                title="Rectangle"
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="2.5" y="3.5" width="11" height="9" rx="0.5" />
+                </svg>
+              </button>
               <button
                 type="button"
                 id="tool-crop"
@@ -993,7 +1036,7 @@ export function initEditor(
   }
 
   function setTool(tool: EditorTool): void {
-    cancelRedaction();
+    cancelOutlineDrag();
     if (activeTextDraft && tool !== 'text') {
       commitActiveTextDraft();
     }
@@ -1055,14 +1098,11 @@ export function initEditor(
     if (!color) return;
     colorChosen = true;
     state.activeColor = color;
-    if (state.selectedAnnotationId) {
-      const target = state.annotations.find(
-        (item) => item.id === state.selectedAnnotationId,
-      );
-      if (target && target.type !== 'redaction' && target.color !== color) {
-        pushHistorySnapshot();
-        target.color = color;
-      }
+    const selected = state.annotations.find((item) => item.id === state.selectedAnnotationId);
+    const target = getRectangleStyleTarget() ?? selected;
+    if (target && 'color' in target && target.color !== color) {
+      pushHistorySnapshot();
+      target.color = color;
     }
     void updateUserSettings({ activeColor: color });
     toolbarRefreshPending = false;
@@ -1076,23 +1116,31 @@ export function initEditor(
     } else {
       state.strokeWidth = width;
     }
-    if (state.selectedAnnotationId) {
-      const target = state.annotations.find(
-        (item) => item.id === state.selectedAnnotationId,
-      );
-      if (
-        target &&
-        (target.type === 'arrow' ||
-          target.type === 'line' ||
-          target.type === 'pen')
-      ) {
-        pushHistorySnapshot();
-        target.strokeWidth = width;
-      }
+    const outlineTarget = getRectangleStyleTarget();
+    const selected = state.annotations.find((item) => item.id === state.selectedAnnotationId);
+    const target = outlineTarget ?? (
+      selected?.type === 'arrow' || selected?.type === 'line' || selected?.type === 'pen' ? selected : null
+    );
+    if (target && (!outlineTarget || target.strokeWidth !== width)) {
+      pushHistorySnapshot();
+      target.strokeWidth = width;
     }
     if (state.activeTool !== 'line') {
       void updateUserSettings({ strokeWidth: width });
     }
+    redrawCanvasOnly();
+    refreshToolbarOnly();
+  }
+
+  function toggleImageBorder(): void {
+    cancelOutlineDrag();
+    pushHistorySnapshot();
+    const style = getRectangleStyleTarget();
+    state.imageBorder = state.imageBorder ? null : {
+      color: style?.color ?? state.activeColor,
+      strokeWidth: style?.strokeWidth ?? state.strokeWidth,
+    };
+    state.selectedAnnotationId = null;
     redrawCanvasOnly();
     refreshToolbarOnly();
   }
@@ -1150,15 +1198,17 @@ export function initEditor(
   }
 
   function undo(): void {
-    if (activeInteraction?.kind === 'redact') {
-      cancelRedaction();
+    if (isOutlineDrag(activeInteraction)) {
+      cancelOutlineDrag();
       return;
     }
     const previous = historyManager.undo();
     if (!previous) {
       return;
     }
-    const prevGeometry = geometryHistoryStack.pop() ?? null;
+    const previousStage = stageHistory.pop();
+    const prevGeometry = previousStage?.geometry;
+    state.imageBorder = previousStage?.imageBorder ?? null;
     syncHistoryState();
     state.annotations = previous;
     if (prevGeometry) {
@@ -1174,7 +1224,7 @@ export function initEditor(
       state.selectedAnnotationId &&
       !state.annotations.some((item) => item.id === state.selectedAnnotationId)
     ) {
-      state.selectedAnnotationId = state.annotations[0]?.id ?? null;
+      state.selectedAnnotationId = state.activeTool === 'rectangle' ? null : state.annotations[0]?.id ?? null;
     }
     notifyAndRender();
   }
@@ -1193,13 +1243,14 @@ export function initEditor(
     state.annotations = state.annotations.filter(
       (item) => item.id !== state.selectedAnnotationId,
     );
-    state.selectedAnnotationId = state.annotations[0]?.id ?? null;
+    state.selectedAnnotationId = state.activeTool === 'rectangle' ? null : state.annotations[0]?.id ?? null;
     notifyAndRender();
   }
 
   function resetCaptureGeometry(): void {
-    cancelRedaction();
-    geometryHistoryStack.length = 0;
+    cancelOutlineDrag();
+    stageHistory.length = 0;
+    state.imageBorder = null;
     state.cropOffsetCss = { x: 0, y: 0 };
     state.cropDraftRect = null;
     state.redactionMode = 'blur';
@@ -1216,6 +1267,7 @@ export function initEditor(
     state.metadata = getMockCaptureMetadata(mode);
     state.annotations = cloneAnnotations(getInitialMockAnnotations(mode));
     historyManager.reset([cloneAnnotations(state.annotations.slice(0, -1))]);
+    stageHistory.push({ geometry: null, imageBorder: null });
     syncHistoryState();
     state.selectedAnnotationId = state.annotations[0]?.id ?? null;
     notifyAndRender();
@@ -1225,7 +1277,7 @@ export function initEditor(
     blob: Blob,
     sourceLabel = 'clipboard',
   ): Promise<void> {
-    cancelRedaction();
+    cancelOutlineDrag();
     const decoded = await decodeBlobToDrawable(blob, 1280, 800);
     resetCaptureGeometry();
     baseDrawable = decoded.drawable;
@@ -1256,7 +1308,7 @@ export function initEditor(
 
   function isDownloadBlocked(): boolean {
     return state.prototypeState === 'empty' ||
-      activeInteraction?.kind === 'redact' || redactionPreviewFailed;
+      isOutlineDrag(activeInteraction) || redactionPreviewFailed;
   }
 
   function syncDownloadUi(): void {
@@ -1343,9 +1395,17 @@ export function initEditor(
       .querySelector<HTMLButtonElement>('#tool-redact')
       ?.addEventListener('click', () => setTool('redact'));
 
+    container
+      .querySelector<HTMLButtonElement>('#tool-rectangle')
+      ?.addEventListener('click', () => setTool('rectangle'));
+
+    container
+      .querySelector<HTMLButtonElement>('#btn-toggle-border')
+      ?.addEventListener('click', toggleImageBorder);
+
     container.querySelectorAll<HTMLButtonElement>('[data-redact-mode]').forEach((button) => {
       button.addEventListener('click', () => {
-        cancelRedaction();
+        cancelOutlineDrag();
         state.redactionMode = button.dataset.redactMode === 'cover' ? 'cover' : 'blur';
         refreshToolbarOnly();
       });
@@ -1466,7 +1526,13 @@ export function initEditor(
         }
         downloadInProgress = true;
         downloadError = null;
-        const exportedState = JSON.stringify({ metadata: state.metadata, annotations: state.annotations });
+        const getExportState = (): string => JSON.stringify({
+          metadata: state.metadata,
+          cropOffsetCss: state.cropOffsetCss,
+          annotations: state.annotations,
+          imageBorder: state.imageBorder,
+        });
+        const exportedState = getExportState();
         syncDownloadUi();
         void exportFlattenedPngDownload(
           state.metadata,
@@ -1474,8 +1540,9 @@ export function initEditor(
           baseDrawable,
           placedFrameDrawables,
           state.cropOffsetCss,
+          state.imageBorder,
         ).then(async () => {
-          const canClose = (): boolean => !activeTextDraft && !activeInteraction && JSON.stringify({ metadata: state.metadata, annotations: state.annotations }) === exportedState;
+          const canClose = (): boolean => !activeTextDraft && !activeInteraction && getExportState() === exportedState;
           if (!canClose()) {
             downloadError = 'changed';
             return;
@@ -1748,7 +1815,7 @@ export function initEditor(
       event.preventDefault();
       const startPoint = clampToCanvas(pt);
       activeInteraction = { kind: 'redact', startPoint, endPoint: startPoint, mode: state.redactionMode };
-      syncRedactionOutline();
+      syncDragOutline();
       syncDownloadUi();
       return;
     }
@@ -1898,6 +1965,22 @@ export function initEditor(
       return;
     }
 
+    if (state.activeTool === 'rectangle') {
+      event.preventDefault();
+      const startPoint = clampToCanvas(pt);
+      const style = getRectangleStyleTarget();
+      activeInteraction = {
+        kind: 'rectangle', startPoint, endPoint: startPoint,
+        style: {
+          color: style?.color ?? state.activeColor,
+          strokeWidth: style?.strokeWidth ?? state.strokeWidth,
+        },
+      };
+      syncDragOutline();
+      syncDownloadUi();
+      return;
+    }
+
     // 4. Otherwise start drawing a new Arrow or 2-in-1 Line/Highlighter
     if (state.activeTool === 'arrow' || state.activeTool === 'line') {
       annotationSeq += 1;
@@ -1928,9 +2011,9 @@ export function initEditor(
     const pt = getCanvasCssPoint(canvas, event);
     updateCanvasCursor(canvas, pt);
 
-    if (activeInteraction.kind === 'redact') {
+    if (isOutlineDrag(activeInteraction)) {
       activeInteraction.endPoint = clampToCanvas(pt);
-      syncRedactionOutline();
+      syncDragOutline();
       return;
     }
 
@@ -2180,18 +2263,29 @@ export function initEditor(
       return;
     }
     lastProcessedUpEvent = event;
-    if (activeInteraction.kind === 'redact') {
+    if (isOutlineDrag(activeInteraction)) {
       if (event.button !== 0) return;
-      const { startPoint, mode } = activeInteraction;
+      const drag = activeInteraction;
       const canvas = container.querySelector<HTMLCanvasElement>('#editor-canvas');
-      const rect = getRedactionRect(startPoint, clampToCanvas(getCanvasCssPoint(canvas, event)));
-      cancelRedaction();
-      if (rect.width < 1 || rect.height < 1) return;
+      const rect = getDragRect(drag.startPoint, clampToCanvas(getCanvasCssPoint(canvas, event)));
+      cancelOutlineDrag();
+      if (rect.width < 1 || rect.height < 1) {
+        if (drag.kind === 'rectangle' && state.selectedAnnotationId) {
+          state.selectedAnnotationId = null;
+          redrawCanvasOnly();
+          refreshToolbarOnly();
+        }
+        return;
+      }
       pushHistorySnapshot();
       annotationSeq += 1;
-      state.annotations.push({
-        ...rect, id: `ann_redact_${Date.now()}_${annotationSeq}`, type: 'redaction', mode,
-      });
+      const id = `ann_${drag.kind}_${Date.now()}_${annotationSeq}`;
+      if (drag.kind === 'rectangle') {
+        state.annotations.push({ ...rect, id, type: 'rectangle', ...drag.style });
+        state.selectedAnnotationId = id;
+      } else {
+        state.annotations.push({ ...rect, id, type: 'redaction', mode: drag.mode });
+      }
       redrawCanvasOnly();
       refreshToolbarOnly();
       return;
@@ -2283,9 +2377,9 @@ export function initEditor(
       event.preventDefault();
       return;
     }
-    if (event.key === 'Escape' && activeInteraction?.kind === 'redact') {
+    if (event.key === 'Escape' && isOutlineDrag(activeInteraction)) {
       event.preventDefault();
-      cancelRedaction();
+      cancelOutlineDrag();
       return;
     }
     const target = event.target as HTMLElement | null;
@@ -2364,7 +2458,7 @@ export function initEditor(
     window.addEventListener('mousemove', handleCanvasMouseMove);
     window.addEventListener('mouseup', handleCanvasMouseUp);
     window.addEventListener('resize', () => redrawCanvasOnly());
-    window.addEventListener('blur', cancelRedaction);
+    window.addEventListener('blur', cancelOutlineDrag);
     window.addEventListener('paste', (event: ClipboardEvent) => {
       if (closingAfterDownload) {
         event.preventDefault();
@@ -2396,7 +2490,7 @@ export function initEditor(
     setLineSubtype,
     setTextStyleMode,
     selectAnnotation: (id: string | null) => {
-      cancelRedaction();
+      cancelOutlineDrag();
       state.selectedAnnotationId = id;
       syncToolbarWithSelectedAnnotation();
       notifyAndRender();

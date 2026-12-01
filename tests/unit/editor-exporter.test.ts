@@ -134,6 +134,22 @@ describe('Flattened HiDPI PNG Download & ClipboardItem Exporter (Task 022)', () 
     expect(controller.getState().annotations[0]).toHaveProperty('color', '#34C759');
   });
 
+  it('preserves a border style change made while a download is pending', async () => {
+    const downloads = mockDownloads();
+    const close = vi.fn();
+    const container = document.createElement('div');
+    const controller = initEditor(container, { initialSearch: '?mode=viewport', onClose: close });
+    controller.setTool('rectangle');
+    container.querySelector<HTMLButtonElement>('#btn-toggle-border')!.click();
+    container.querySelector<HTMLButtonElement>('#btn-download-png')!.click();
+    await vi.waitFor(() => expect(downloads.search).toHaveBeenCalled());
+    controller.setStrokeWidth(2);
+    downloads.emit(41, 'complete');
+    await vi.waitFor(() => expect(container.querySelector('#download-status')?.textContent).toContain('New edits'));
+    expect(close).not.toHaveBeenCalled();
+    expect(controller.getState().imageBorder?.strokeWidth).toBe(2);
+  });
+
   it('rechecks for edits after a delayed current-tab lookup before removing the tab', async () => {
     const downloads = mockDownloads();
     let finishLookup!: (tab: { id: number }) => void;

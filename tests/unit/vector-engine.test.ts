@@ -11,6 +11,7 @@ import type {
   AnnotationItem,
   ArrowAnnotation,
   LineAnnotation,
+  RectangleAnnotation,
   TextAnnotation,
 } from '../../src/shared/types';
 
@@ -89,6 +90,19 @@ describe('Vector Engine Geometry, Hit-Testing, Shift Lock & UndoHistoryStack (Ta
     expect(hitTestAnnotationBody([right], 70, 112)).toBe(right);
     expect(hitTestAnnotationBody([left], 30, 112)).toBe(left);
     expect(hitTestAnnotationBody([right], 70, 120)).toBeNull();
+  });
+
+  it('hit-tests rectangle edges without intercepting clicks in the hollow center', () => {
+    const rectangle: RectangleAnnotation = {
+      id: 'rect', type: 'rectangle', x: 20, y: 30, width: 100, height: 70,
+      color: '#EC7886', strokeWidth: 4,
+    };
+    expect(hitTestAnnotationBody([rectangle], 22, 65)).toBe(rectangle);
+    expect(hitTestAnnotationBody([rectangle], 70, 27)).toBe(rectangle);
+    expect(hitTestAnnotationBody([rectangle], 70, 65)).toBeNull();
+    expect(hitTestAnnotationBody([rectangle], 7, 65)).toBeNull();
+    const moved = moveAnnotationByDelta(rectangle, -10, 5);
+    expect(moved).toEqual({ ...rectangle, x: 10, y: 35 });
   });
 
   it('updates arrow or line endpoints with optional Shift horizontal lock and translates items by delta', () => {

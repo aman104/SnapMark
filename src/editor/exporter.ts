@@ -1,4 +1,4 @@
-import type { AnnotationItem, MockCaptureMetadata } from '../shared/types';
+import type { AnnotationItem, ImageBorder, MockCaptureMetadata } from '../shared/types';
 import {
   type PlacedFrameDrawable,
   renderCanvasStage,
@@ -22,6 +22,7 @@ export function createFlattenedExportCanvas(
   baseImage: CanvasImageSource | null = null,
   placedFrames: PlacedFrameDrawable[] = [],
   cropOffsetCss: { x: number; y: number } = { x: 0, y: 0 },
+  imageBorder: ImageBorder | null = null,
 ): HTMLCanvasElement {
   const exportCanvas = document.createElement('canvas');
   renderCanvasStage(
@@ -34,6 +35,7 @@ export function createFlattenedExportCanvas(
     1,
     cropOffsetCss,
     null,
+    imageBorder,
   );
   return exportCanvas;
 }
@@ -76,6 +78,7 @@ export async function exportFlattenedPngDownload(
   baseImage: CanvasImageSource | null = null,
   placedFrames: PlacedFrameDrawable[] = [],
   cropOffsetCss: { x: number; y: number } = { x: 0, y: 0 },
+  imageBorder: ImageBorder | null = null,
 ): Promise<{
   filename: string;
   blob: Blob;
@@ -87,6 +90,7 @@ export async function exportFlattenedPngDownload(
     baseImage,
     placedFrames,
     cropOffsetCss,
+    imageBorder,
   );
   const blob = await canvasToPngBlob(canvas);
   const filename = metadata.filename;
@@ -138,6 +142,7 @@ export async function exportFlattenedToClipboard(
   baseImage: CanvasImageSource | null = null,
   placedFrames: PlacedFrameDrawable[] = [],
   cropOffsetCss: { x: number; y: number } = { x: 0, y: 0 },
+  imageBorder: ImageBorder | null = null,
 ): Promise<Blob> {
   const canvas = createFlattenedExportCanvas(
     metadata,
@@ -145,6 +150,7 @@ export async function exportFlattenedToClipboard(
     baseImage,
     placedFrames,
     cropOffsetCss,
+    imageBorder,
   );
   const blob = await canvasToPngBlob(canvas);
 
