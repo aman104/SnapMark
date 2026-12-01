@@ -425,7 +425,7 @@ export function initEditor(
     const selected = state.annotations.find(
       (item) => item.id === state.selectedAnnotationId,
     );
-    if (!selected) {
+    if (!selected || selected.type === 'redaction') {
       return;
     }
     state.activeTool = selected.type;
@@ -984,7 +984,7 @@ export function initEditor(
       const target = state.annotations.find(
         (item) => item.id === state.selectedAnnotationId,
       );
-      if (target && target.color !== color) {
+      if (target && target.type !== 'redaction' && target.color !== color) {
         pushHistorySnapshot();
         target.color = color;
       }
