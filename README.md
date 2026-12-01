@@ -44,7 +44,7 @@ SnapMark turns the multi-step routine of capturing, cropping, annotating, and ex
 
 ## Vector Annotation Editor
 
-Every annotation is stored as an editable vector object (not baked into the image until export) with full multi-step **Undo (`Ctrl+Z` / `Cmd+Z`)** and **Delete (`Delete` / `Backspace`)**:
+Annotations are applied to the image at export. Use multi-step **Undo (`Ctrl+Z` / `Cmd+Z`)** to revert edits or **Delete (`Delete` / `Backspace`)** to remove a selected annotation.
 
 - **Arrow (`1`)** — Proportional filled arrowhead, default thick (`8 px`) Signal Red (`#FF3B30`), with post-draw draggable start & end handles.
 - **Line & Highlighter (`2`)** — Two-in-one mode:
@@ -55,6 +55,7 @@ Every annotation is stored as an editable vector object (not baked into the imag
 - **Numbered Step Badges (`4`)** — Click to place auto-incrementing circular step markers (`1`, `2`, `3`, …) in your chosen background color with automatic contrasting digit color. Edit any step's number via the toolbar (`− / input / +`) or double-click.
 - **Freehand Pen (`5`)** — Smooth freehand drawing with endpoint selection handles, recoloring, thickness switching (`8 / 4 / 2 px`), and dragging.
 - **Interactive Crop (`C`)** — Drag to crop, resize with **8 corner/edge handles**, drag inside to reposition, view live pixel dimensions, confirm via floating **Apply / Cancel** buttons (`Enter` / `Esc`), and undo crops with `Ctrl+Z` / `Cmd+Z`.
+- **Redact** — Select **Blur** to soften details or **Cover** to hide sensitive information with a solid fill, then drag a rectangle. Press `Esc` to cancel the current drag or `Ctrl+Z` / `Cmd+Z` to undo a completed redaction. Both effects stay in place after cropping and are included in the exported PNG.
 - **One-Click PNG Export** — Exports a flattened HiDPI PNG named `<domain>_YYYY-MM-DD_HH-mm.png` and automatically closes the editor tab once Chrome confirms the download completed.
 
 ---
@@ -94,7 +95,7 @@ npm run build
 | `Shift` *(hold)* | Editor | Lock horizontal axis when drawing or adjusting Arrow/Line |
 | `Ctrl + Z` / `Cmd + Z` | Editor | Undo last action (including crop & step edits) |
 | `Delete` / `Backspace` | Editor | Delete selected annotation |
-| `Esc` | Editor | Deselect active annotation / clear crop box |
+| `Esc` | Editor | Deselect active annotation / clear crop box / cancel a redaction drag |
 | `Ctrl + V` / `Cmd + V` | Editor (empty state) | Paste image from clipboard |
 
 ---
