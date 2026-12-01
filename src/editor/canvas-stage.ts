@@ -1,5 +1,5 @@
 import { multiplyRectByDpr, normalizeDpr } from '../shared/dpi';
-import { renderMockScreenshotBackdrop } from '../shared/mock-captures';
+import { getMockCaptureMetadata, renderMockScreenshotBackdrop } from '../shared/mock-captures';
 import type {
   AnnotationItem,
   ArrowAnnotation,
@@ -517,8 +517,18 @@ export function renderCanvasStage(
   cropDraftRect: CssRect | null = null,
   imageBorder: ImageBorder | null = null,
 ): void {
-  const physicalWidth = Math.round(metadata.cssWidth * metadata.dpr);
-  const physicalHeight = Math.round(metadata.cssHeight * metadata.dpr);
+  const { dpr } = metadata;
+  const offsetCss = cropOffsetCss ?? { x: 0, y: 0 };
+  const physicalX = Math.round(offsetCss.x * dpr);
+  const physicalY = Math.round(offsetCss.y * dpr);
+  const physicalWidth = Math.round((offsetCss.x + metadata.cssWidth) * dpr) - physicalX;
+  const physicalHeight = Math.round((offsetCss.y + metadata.cssHeight) * dpr) - physicalY;
+  const physicalViewport = {
+    x: physicalX,
+    y: physicalY,
+    width: physicalWidth,
+    height: physicalHeight,
+  };
   const safeScale =
     Number.isFinite(displayScale) && displayScale > 0 ? displayScale : 1;
 
@@ -528,14 +538,7 @@ export function renderCanvasStage(
   canvas.style.height = `${Math.round(metadata.cssHeight * safeScale)}px`;
   canvas.style.borderRadius = '0px';
 
-  const offsetCss = cropOffsetCss ?? { x: 0, y: 0 };
-  const physicalViewport = {
-    x: Math.round(offsetCss.x * metadata.dpr),
-    y: Math.round(offsetCss.y * metadata.dpr),
-    width: physicalWidth,
-    height: physicalHeight,
-  };
-  const redactions = getRedactionRegions(annotations, metadata.dpr, offsetCss, physicalViewport);
+  const redactions = getRedactionRegions(annotations, dpr, offsetCss, physicalViewport);
   const hasRedactions = redactions.blur.length > 0 || redactions.cover.length > 0;
   const ctx = hasRedactions ? canvas.getContext('2d') : get2DContext(canvas);
   if (!ctx) {
@@ -575,11 +578,13 @@ export function renderCanvasStage(
     ctx.drawImage(baseImage, 0, 0, drawW, drawH);
   } else {
     // Base screenshot bitmap fallback (prototype / JSDOM test environments)
+    const mock = getMockCaptureMetadata(metadata.mode);
+    const isSample = metadata.id === mock.id;
     renderMockScreenshotBackdrop(
       ctx,
-      metadata.cssWidth + offsetCss.x,
-      metadata.cssHeight + offsetCss.y,
-      metadata.dpr,
+      isSample ? mock.cssWidth : metadata.cssWidth + offsetCss.x,
+      isSample ? mock.cssHeight : metadata.cssHeight + offsetCss.y,
+      dpr,
       metadata.mode,
       metadata.highlightApplied,
     );
@@ -590,12 +595,17 @@ export function renderCanvasStage(
   if (redactions.blur.length > 0) {
     // A blur can sample neighboring pixels that will be covered in the output.
     applyCoverRedactions(ctx, redactions.cover);
-    applyBlurRedactions(ctx, redactions.blur, metadata.dpr);
+    applyBlurRedactions(ctx, redactions.blur, dpr);
   }
 
   // Vector overlay pass scaled by devicePixelRatio
   ctx.save();
-  ctx.scale(metadata.dpr, metadata.dpr);
+  const vectorOffsetX = offsetCss.x * dpr - physicalX;
+  const vectorOffsetY = offsetCss.y * dpr - physicalY;
+  if (vectorOffsetX !== 0 || vectorOffsetY !== 0) {
+    ctx.translate(vectorOffsetX, vectorOffsetY);
+  }
+  ctx.scale(dpr, dpr);
 
   for (const item of annotations) {
     const isSelected = item.id === selectedId;
@@ -627,15 +637,25 @@ export function renderCanvasStage(
   ctx.restore();
 
   if (imageBorder) {
-    const thickness = Math.round(imageBorder.strokeWidth * metadata.dpr);
-    const horizontalThickness = Math.min(thickness, physicalHeight);
-    const verticalThickness = Math.min(thickness, physicalWidth);
+    const x = cropDraftRect ? Math.round((offsetCss.x + cropDraftRect.x) * dpr) - physicalX : 0;
+    const y = cropDraftRect ? Math.round((offsetCss.y + cropDraftRect.y) * dpr) - physicalY : 0;
+    const right = cropDraftRect
+      ? Math.round((offsetCss.x + cropDraftRect.x + cropDraftRect.width) * dpr) - physicalX
+      : physicalWidth;
+    const bottom = cropDraftRect
+      ? Math.round((offsetCss.y + cropDraftRect.y + cropDraftRect.height) * dpr) - physicalY
+      : physicalHeight;
+    const width = right - x;
+    const height = bottom - y;
+    const thickness = Math.round(imageBorder.strokeWidth * dpr);
+    const horizontalThickness = Math.min(thickness, height);
+    const verticalThickness = Math.min(thickness, width);
     ctx.save();
     ctx.fillStyle = imageBorder.color;
-    ctx.fillRect(0, 0, physicalWidth, horizontalThickness);
-    ctx.fillRect(0, physicalHeight - horizontalThickness, physicalWidth, horizontalThickness);
-    ctx.fillRect(0, 0, verticalThickness, physicalHeight);
-    ctx.fillRect(physicalWidth - verticalThickness, 0, verticalThickness, physicalHeight);
+    ctx.fillRect(x, y, width, horizontalThickness);
+    ctx.fillRect(x, bottom - horizontalThickness, width, horizontalThickness);
+    ctx.fillRect(x, y, verticalThickness, height);
+    ctx.fillRect(right - verticalThickness, y, verticalThickness, height);
     ctx.restore();
   }
 

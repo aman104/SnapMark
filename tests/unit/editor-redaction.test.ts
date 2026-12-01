@@ -79,6 +79,40 @@ describe('Editor redactions', () => {
     expect(hitTestAnnotations([cover], 14, 15)).toBeNull();
   });
 
+  it('uses shared physical crop edges for a fractional-DPR PNG, including recovered Cover and image border', () => {
+    const ctx = makeStageContext();
+    const fillColors: string[] = [];
+    ctx.fillRect.mockImplementation(() => { fillColors.push(ctx.fillStyle); });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    const originalCover: RedactionAnnotation = {
+      id: 'cover', type: 'redaction', mode: 'cover', x: 3, y: 3, width: 10, height: 10,
+    };
+    const rectangle: RectangleAnnotation = {
+      id: 'rectangle', type: 'rectangle', x: 9, y: 11, width: 20, height: 15,
+      color: '#427821', strokeWidth: 2,
+    };
+    const background = document.createElement('canvas');
+    background.width = 125;
+    background.height = 75;
+    const canvas = createFlattenedExportCanvas(
+      { ...metadata, dpr: 1.25, cssWidth: 82, cssHeight: 42 },
+      [moveAnnotationByDelta(originalCover, -2, -2), rectangle],
+      background, [], { x: 2, y: 2 }, { color: '#EC7886', strokeWidth: 2 },
+    );
+
+    expect([canvas.width, canvas.height]).toEqual([102, 52]);
+    expect(ctx.drawImage).toHaveBeenCalledWith(background, 0, 0, 125, 75);
+    expect(ctx.translate.mock.calls).toEqual([[-3, -3], [-0.5, -0.5]]);
+    expect(ctx.strokeRect).toHaveBeenCalledTimes(1);
+    expect(ctx.strokeRect).toHaveBeenCalledWith(9, 11, 20, 15);
+    expect(ctx.fillRect.mock.calls).toEqual([
+      [0, 0, 102, 3], [0, 49, 102, 3], [0, 0, 3, 52], [99, 0, 3, 52],
+      [0, 0, 14, 14],
+    ]);
+    expect(fillColors).toEqual(['#EC7886', '#EC7886', '#EC7886', '#EC7886', '#1c1c1e']);
+  });
+
   it('exports hollow outlines and inset image borders at HiDPI before Cover', () => {
     const ctx = makeStageContext();
     const fillColors: string[] = [];

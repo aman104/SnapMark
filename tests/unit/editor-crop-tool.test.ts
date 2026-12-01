@@ -90,8 +90,7 @@ describe('Task 038: Interactive Crop Tool with Annotation Shifting, HiDPI Export
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
-    // Cancelling crop clears the draft rectangle while keeping Crop tool active in the topbar
-    expect(controller.getState().activeTool).toBe('crop');
+    expect(controller.getState().activeTool).toBe('arrow');
     expect(controller.getState().cropDraftRect).toBeNull();
     expect(controller.getState().metadata.cssWidth).toBe(960);
     expect(controller.getState().metadata.cssHeight).toBe(580);
@@ -147,7 +146,7 @@ describe('Task 038: Interactive Crop Tool with Annotation Shifting, HiDPI Export
     canvas2.dispatchEvent(new MouseEvent('mouseup', { clientX: 100, clientY: 90 }));
     expect(container.querySelector('#btn-floating-cancel-crop')).not.toBeNull();
     container.querySelector<HTMLButtonElement>('#btn-floating-cancel-crop')?.click();
-    expect(controller.getState().activeTool).toBe('crop');
+    expect(controller.getState().activeTool).toBe('arrow');
     expect(controller.getState().cropDraftRect).toBeNull();
     expect(container.querySelector('#crop-floating-actions')).toBeNull();
   });
@@ -189,5 +188,60 @@ describe('Task 038: Interactive Crop Tool with Annotation Shifting, HiDPI Export
       width: 230,
       height: 180,
     });
+  });
+
+  it('reopens the original image, expands both crop axes, and keeps subsequent annotations aligned through undo', () => {
+    const root = document.createElement('div');
+    const controller = initEditor(root, { initialSearch: '?mode=viewport' });
+    const button = (id: string) => root.querySelector<HTMLButtonElement>(id)!;
+    const canvas = () => root.querySelector<HTMLCanvasElement>('#editor-canvas')!;
+    const drag = (fromX: number, fromY: number, toX: number, toY: number): void => {
+      canvas().dispatchEvent(new MouseEvent('mousedown', { clientX: fromX, clientY: fromY, button: 0 }));
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: toX, clientY: toY }));
+      window.dispatchEvent(new MouseEvent('mouseup', { clientX: toX, clientY: toY, button: 0 }));
+    };
+
+    controller.setTool('crop');
+    drag(100, 80, 500, 380);
+    button('#btn-apply-crop').click();
+    controller.setTool('rectangle');
+    drag(175, 125, 225, 175);
+    const added = controller.getState().annotations.at(-1)!;
+    expect(added).toMatchObject({ type: 'rectangle', x: 175, y: 125 });
+    const priorHistory = controller.getState().historyStack.length;
+
+    controller.setTool('crop');
+    expect(canvas().width).toBe(1920);
+    expect(canvas().height).toBe(1160);
+    expect(button('#btn-download-png').disabled).toBe(true);
+    expect(controller.getState().cropDraftRect).toEqual({ x: 100, y: 80, width: 400, height: 300 });
+    button('#btn-apply-crop').click();
+    expect(controller.getState().historyStack).toHaveLength(priorHistory);
+
+    controller.setTool('crop');
+    drag(100, 230, -20, 230);
+    drag(250, 80, 250, -20);
+    expect(controller.getState().cropDraftRect).toEqual({ x: 0, y: 0, width: 500, height: 380 });
+    expect(controller.getState().metadata).toMatchObject({ cssWidth: 400, cssHeight: 300 });
+
+    controller.undo();
+    expect(controller.getState().activeTool).toBe('rectangle');
+    expect(controller.getState().historyStack).toHaveLength(priorHistory);
+    expect(canvas().width).toBe(800);
+    expect(button('#btn-download-png').disabled).toBe(false);
+
+    controller.setTool('crop');
+    drag(100, 80, 20, 30);
+    button('#btn-apply-crop').click();
+    expect(controller.getState().metadata).toMatchObject({ cssWidth: 480, cssHeight: 350 });
+    expect(controller.getState().cropOffsetCss).toEqual({ x: 20, y: 30 });
+    expect(controller.getState().annotations.at(-1)).toMatchObject({ id: added.id, x: 255, y: 175 });
+    expect(controller.getState().historyStack).toHaveLength(priorHistory + 1);
+    expect(canvas().width).toBe(960);
+
+    controller.undo();
+    expect(controller.getState().metadata).toMatchObject({ cssWidth: 400, cssHeight: 300 });
+    expect(controller.getState().cropOffsetCss).toEqual({ x: 100, y: 80 });
+    expect(controller.getState().annotations.at(-1)).toEqual(added);
   });
 });

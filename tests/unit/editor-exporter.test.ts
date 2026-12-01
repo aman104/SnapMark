@@ -150,6 +150,28 @@ describe('Flattened HiDPI PNG Download & ClipboardItem Exporter (Task 022)', () 
     expect(controller.getState().imageBorder?.strokeWidth).toBe(2);
   });
 
+  it('blocks download during Crop and keeps the editor open if Crop starts during a download', async () => {
+    const downloads = mockDownloads();
+    const close = vi.fn();
+    const container = document.createElement('div');
+    const controller = initEditor(container, { initialSearch: '?mode=viewport', onClose: close });
+    const downloadButton = () => container.querySelector<HTMLButtonElement>('#btn-download-png')!;
+
+    controller.setTool('crop');
+    expect(downloadButton().disabled).toBe(true);
+    downloadButton().dispatchEvent(new MouseEvent('click'));
+    expect(downloads.download).not.toHaveBeenCalled();
+    container.querySelector<HTMLButtonElement>('#btn-cancel-crop')!.click();
+
+    downloadButton().click();
+    await vi.waitFor(() => expect(downloads.search).toHaveBeenCalled());
+    controller.setTool('crop');
+    downloads.emit(41, 'complete');
+    await vi.waitFor(() => expect(container.querySelector('#download-status')?.textContent).toContain('New edits'));
+    expect(close).not.toHaveBeenCalled();
+    expect(controller.getState().activeTool).toBe('crop');
+  });
+
   it('rechecks for edits after a delayed current-tab lookup before removing the tab', async () => {
     const downloads = mockDownloads();
     let finishLookup!: (tab: { id: number }) => void;
