@@ -131,7 +131,7 @@ describe('Flattened HiDPI PNG Download & ClipboardItem Exporter (Task 022)', () 
     downloads.emit(41, 'complete');
     await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain('New edits'));
     expect(close).not.toHaveBeenCalled();
-    expect(controller.getState().annotations[0].color).toBe('#34C759');
+    expect(controller.getState().annotations[0]).toHaveProperty('color', '#34C759');
   });
 
   it('rechecks for edits after a delayed current-tab lookup before removing the tab', async () => {
@@ -150,7 +150,7 @@ describe('Flattened HiDPI PNG Download & ClipboardItem Exporter (Task 022)', () 
     finishLookup({ id: 37 });
     await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain('New edits'));
     expect(remove).not.toHaveBeenCalled();
-    expect(controller.getState().annotations[0].color).toBe('#34C759');
+    expect(controller.getState().annotations[0]).toHaveProperty('color', '#34C759');
   });
 
   it('does not close while an unfinished drawing is in progress', async () => {

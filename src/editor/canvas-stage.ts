@@ -11,6 +11,7 @@ import type {
   StepAnnotation,
   TextAnnotation,
 } from '../shared/types';
+import { applyBlurRedactions, applyCoverRedactions, getRedactionRegions } from './redaction';
 import { getArrowheadDimensions, hitTestAnnotationBody } from './vector-engine';
 
 export interface FramePlacementPlan {
@@ -525,19 +526,28 @@ export function renderCanvasStage(
   canvas.style.height = `${Math.round(metadata.cssHeight * safeScale)}px`;
   canvas.style.borderRadius = '0px';
 
-  const ctx = get2DContext(canvas);
+  const offsetCss = cropOffsetCss ?? { x: 0, y: 0 };
+  const physicalViewport = {
+    x: Math.round(offsetCss.x * metadata.dpr),
+    y: Math.round(offsetCss.y * metadata.dpr),
+    width: physicalWidth,
+    height: physicalHeight,
+  };
+  const redactions = getRedactionRegions(annotations, metadata.dpr, offsetCss, physicalViewport);
+  const hasRedactions = redactions.blur.length > 0 || redactions.cover.length > 0;
+  const ctx = hasRedactions ? canvas.getContext('2d') : get2DContext(canvas);
+  if (!ctx) {
+    throw new Error('Canvas 2D is unavailable for redaction.');
+  }
   ctx.clearRect(0, 0, physicalWidth, physicalHeight);
 
   const hasValidPlacedDrawables = placedFrames.some(
     (pf) => pf.drawable !== null,
   );
 
-  const offsetPxX = Math.round((cropOffsetCss?.x ?? 0) * metadata.dpr);
-  const offsetPxY = Math.round((cropOffsetCss?.y ?? 0) * metadata.dpr);
-
   ctx.save();
-  if (offsetPxX !== 0 || offsetPxY !== 0) {
-    ctx.translate(-offsetPxX, -offsetPxY);
+  if (physicalViewport.x !== 0 || physicalViewport.y !== 0) {
+    ctx.translate(-physicalViewport.x, -physicalViewport.y);
   }
 
   if (hasValidPlacedDrawables) {
@@ -565,8 +575,8 @@ export function renderCanvasStage(
     // Base screenshot bitmap fallback (prototype / JSDOM test environments)
     renderMockScreenshotBackdrop(
       ctx,
-      metadata.cssWidth + (cropOffsetCss?.x ?? 0),
-      metadata.cssHeight + (cropOffsetCss?.y ?? 0),
+      metadata.cssWidth + offsetCss.x,
+      metadata.cssHeight + offsetCss.y,
       metadata.dpr,
       metadata.mode,
       metadata.highlightApplied,
@@ -574,6 +584,12 @@ export function renderCanvasStage(
   }
 
   ctx.restore();
+
+  if (redactions.blur.length > 0) {
+    // A blur can sample neighboring pixels that will be covered in the output.
+    applyCoverRedactions(ctx, redactions.cover);
+    applyBlurRedactions(ctx, redactions.blur, metadata.dpr);
+  }
 
   // Vector overlay pass scaled by devicePixelRatio
   ctx.save();
@@ -593,9 +609,17 @@ export function renderCanvasStage(
       drawPenAnnotation(ctx, item, isSelected);
     }
   }
+  ctx.restore();
+
+  applyCoverRedactions(ctx, redactions.cover);
+  if (hasRedactions && ctx.isContextLost?.()) {
+    throw new Error('Canvas 2D redaction context was lost.');
+  }
 
   // Interactive crop selection overlay (never passed during export)
   if (cropDraftRect && cropDraftRect.width > 0 && cropDraftRect.height > 0) {
+    ctx.save();
+    ctx.scale(metadata.dpr, metadata.dpr);
     const { x, y, width, height } = cropDraftRect;
     ctx.fillStyle = 'rgba(15, 17, 21, 0.55)';
     ctx.fillRect(0, 0, metadata.cssWidth, y);
@@ -651,7 +675,6 @@ export function renderCanvasStage(
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(dimLabel, pillX + pillPadX, pillY + pillHeight / 2);
+    ctx.restore();
   }
-
-  ctx.restore();
 }
