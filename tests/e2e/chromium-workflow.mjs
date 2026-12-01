@@ -12,8 +12,17 @@ const extension = path.join(temp, 'extension');
 const profile = path.join(temp, 'profile');
 const downloads = path.join(temp, 'downloads');
 const dpr = 2;
-const server = http.createServer((_request, response) => {
+const server = http.createServer((request, response) => {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  if (request.url === '/recrop') {
+    response.end(`<!doctype html><body style="margin:0;overflow:hidden">
+      <svg width="900" height="700" style="display:block">
+        <rect width="900" height="700" fill="#e2e8f0"/>
+        <rect x="52" y="112" width="24" height="48" fill="#196c53"/>
+        <rect x="112" y="52" width="48" height="24" fill="#7242a6"/>
+      </svg>`);
+    return;
+  }
   response.end(`<!doctype html><html style="scroll-behavior:smooth"><body style="margin:0">
     <div style="height:45px;background:#ff0000" id="top">TOP</div>
     <main style="height:3000px;background:#fff"><p id="selection">Text to capture with the context action.</p>
@@ -101,6 +110,20 @@ try {
     await page.mouse.move(rect.x + x2, rect.y + y2, { steps: 4 });
     await release();
     await page.mouse.up();
+  }
+
+  async function fitCanvasToHalfWidth(page, imageWidth) {
+    // At 50%, real mouse coordinates still hit known image pixels exactly.
+    const previewWidth = imageWidth / 2;
+    await page.setViewportSize({ width: 500, height: 650 });
+    await page.waitForFunction(() => window.innerWidth === 500, null, { timeout: 5000 });
+    const stageMargins = await page.locator('#editor-stage').evaluate((stage) => {
+      const { paddingLeft, paddingRight } = getComputedStyle(stage);
+      return window.innerWidth - stage.clientWidth + parseFloat(paddingLeft) + parseFloat(paddingRight);
+    });
+    await page.setViewportSize({ width: previewWidth + stageMargins, height: 650 });
+    await page.waitForFunction((width) =>
+      document.querySelector('#editor-canvas')?.getBoundingClientRect().width === width, previewWidth, { timeout: 5000 });
   }
 
   async function downloadPng(page) {
@@ -303,17 +326,7 @@ try {
     }, { width: imageWidth * dpr, height: imageHeight * dpr }, { timeout: 5000 });
     const original = await redactionCanvas.evaluate((canvas) => canvas.toDataURL());
 
-    // Fit to exactly half size so a real mouse drag lands on known image pixels.
-    const previewWidth = imageWidth / 2;
-    await redactionEditor.setViewportSize({ width: 500, height: 650 });
-    await redactionEditor.waitForFunction(() => window.innerWidth === 500, null, { timeout: 5000 });
-    const stageMargins = await redactionEditor.locator('#editor-stage').evaluate((stage) => {
-      const { paddingLeft, paddingRight } = getComputedStyle(stage);
-      return window.innerWidth - stage.clientWidth + parseFloat(paddingLeft) + parseFloat(paddingRight);
-    });
-    await redactionEditor.setViewportSize({ width: previewWidth + stageMargins, height: 650 });
-    await redactionEditor.waitForFunction((width) =>
-      document.querySelector('#editor-canvas')?.getBoundingClientRect().width === width, previewWidth, { timeout: 5000 });
+    await fitCanvasToHalfWidth(redactionEditor, imageWidth);
     const display = await redactionCanvas.boundingBox();
     assert.equal(display.height, imageHeight / 2);
     assert.equal(display.x % 1, 0);
@@ -427,6 +440,129 @@ try {
   assert.notDeepEqual(sourceCoverColors[0], sourceCoverColors[1], 'source pixels underneath Cover must differ between captures');
   assert.deepEqual(coverColors[0], coverColors[1], 'both contrasting sources must export the same opaque Cover color');
   console.log('[Chromium] Redact, cancellation, undo and cropped HiDPI PNG pixels passed for both sources.');
+
+  const firstCrop = [80, 80, 520, 420];
+  const expandedCrop = [48, 48, 520, 420];
+  const outlineColor = '#126A9C';
+  const viewportCapture = "document.querySelector('#btn-capture-viewport').click(); 'started'";
+  await source.goto(new URL('/recrop', source.url()).href);
+  const framedEditor = await capture(viewportCapture, 'viewport');
+  const framedCanvas = framedEditor.locator('#editor-canvas');
+  const downloadButton = framedEditor.locator('#btn-download-png');
+  const waitForFramedCanvas = (width, height) => framedEditor.waitForFunction(({ width, height }) => {
+    const canvas = document.querySelector('#editor-canvas');
+    return canvas?.width === width && canvas.height === height;
+  }, { width: width * dpr, height: height * dpr }, { timeout: 5000 });
+  await waitForFramedCanvas(imageWidth, imageHeight);
+  const original = await framedCanvas.evaluate((canvas) => canvas.toDataURL());
+
+  await fitCanvasToHalfWidth(framedEditor, imageWidth);
+
+  await framedEditor.locator('#tool-redact').click();
+  await framedEditor.getByRole('button', { name: 'Cover', exact: true }).click();
+  await dragCanvas(framedEditor, 20, 90, 65, 122);
+  await framedEditor.locator('#tool-rectangle').click();
+  await framedEditor.locator('[data-color="#EC7886"]').click();
+  await framedEditor.locator('[data-stroke-width="4"]').click();
+  await framedEditor.locator('#btn-toggle-border').click();
+
+  await framedEditor.locator('#tool-crop').click();
+  await dragCanvas(framedEditor, ...firstCrop.map((edge) => edge / 2));
+  await framedEditor.locator('#btn-apply-crop').click();
+  await waitForFramedCanvas(firstCrop[2] - firstCrop[0], firstCrop[3] - firstCrop[1]);
+  // The first crop fits at 1x. These coordinates are relative to that crop.
+  assert.equal((await framedCanvas.boundingBox()).width, firstCrop[2] - firstCrop[0]);
+  await dragCanvas(framedEditor, 120, 100, 240, 200);
+  await framedEditor.keyboard.press('Escape');
+  await framedCanvas.click({ position: { x: 180, y: 100 } });
+  await framedEditor.locator('[data-stroke-width="2"]').click();
+  await framedEditor.locator('#custom-color').evaluate((input, color) => {
+    input.value = color;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }, outlineColor.toLowerCase());
+
+  await framedEditor.locator('#tool-crop').click();
+  await waitForFramedCanvas(imageWidth, imageHeight);
+  assert.equal(await downloadButton.isDisabled(), true, 'reopening Crop must disable downloads');
+  await dragCanvas(framedEditor, firstCrop[0] / 2, firstCrop[1] / 2, expandedCrop[0] / 2, expandedCrop[1] / 2);
+  await framedEditor.locator('#btn-apply-crop').click();
+  const width = (expandedCrop[2] - expandedCrop[0]) * dpr;
+  const height = (expandedCrop[3] - expandedCrop[1]) * dpr;
+  await waitForFramedCanvas(width / dpr, height / dpr);
+  assert.equal(await downloadButton.isEnabled(), true, 'applying the expanded crop must enable downloads');
+  const framedPng = await downloadPng(framedEditor);
+
+  const borderThickness = 4 * dpr;
+  const borderSections = [
+    ['top', width / 2, 0, 0, 1],
+    ['bottom', width / 2, height - 1, 0, -1],
+    ['left', 0, height * 3 / 4, 1, 0], // Below the section tested for Cover.
+    ['right', width - 1, height / 2, -1, 0],
+  ];
+  const outputPoint = (x, y) => [(x - expandedCrop[0]) * dpr, (y - expandedCrop[1]) * dpr];
+  const [outlineX, outlineY] = outputPoint(260, 180);
+  const samples = [
+    { name: 'left marker', point: outputPoint(64, 134), color: '#196C53', matchesSource: true },
+    { name: 'top marker', point: outputPoint(134, 64), color: '#7242A6', matchesSource: true },
+    { name: 'outline interior', point: outputPoint(260, 220), matchesSource: true },
+    ...borderSections.flatMap(([side, x, y, dx, dy]) => [
+      ...Array.from({ length: borderThickness }, (_, index) => ({
+        name: `${side} border, pixel ${index + 1}`,
+        point: [x + index * dx, y + index * dy],
+        color: '#EC7886',
+      })),
+      { name: `pixel inside ${side} border`, point: [x + borderThickness * dx, y + borderThickness * dy], matchesSource: true },
+    ]),
+    ...[-2, -1, 0, 1].map((dy) => ({
+      name: `outline stroke pixel at offset ${dy}`, point: [outlineX, outlineY + dy], color: outlineColor,
+    })),
+    ...[-3, 2].map((dy) => ({
+      name: `adjacent outline pixel at offset ${dy}`, point: [outlineX, outlineY + dy], matchesSource: true,
+    })),
+    { name: 'Cover over new border', point: outputPoint(48, 210), color: '#1C1C1E' },
+    { name: 'Cover in recovered content', point: outputPoint(79, 210), color: '#1C1C1E' },
+    { name: 'Cover inside first crop', point: outputPoint(80, 210), color: '#1C1C1E' },
+  ];
+  const exported = await source.evaluate(async ({ png, original, samples, origin }) => {
+    async function decode(url) {
+      const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      return ctx;
+    }
+
+    const input = await decode(original);
+    const output = await decode(`data:image/png;base64,${png}`);
+    const readPixel = (ctx, x, y) => [...ctx.getImageData(x, y, 1, 1).data];
+    return {
+      size: [output.canvas.width, output.canvas.height],
+      pixels: samples.map(({ point: [x, y] }) => ({
+        output: readPixel(output, x, y),
+        source: readPixel(input, x + origin[0], y + origin[1]),
+      })),
+    };
+  }, { png: framedPng, original, samples, origin: expandedCrop.slice(0, 2).map((edge) => edge * dpr) });
+  assert.deepEqual(exported.size, [width, height], 'PNG must match the expanded HiDPI crop');
+  samples.forEach(({ name, color, matchesSource }, index) => {
+    const pixel = exported.pixels[index];
+    if (color) {
+      const rgb = color.slice(1).match(/../g).map((channel) => Number.parseInt(channel, 16));
+      assert.deepEqual(pixel.output, [...rgb, 255], name);
+    }
+    if (matchesSource) assert.deepEqual(pixel.output, pixel.source, `${name} must match the source`);
+  });
+
+  const nextEditor = await capture(viewportCapture, 'viewport');
+  const nextPicker = nextEditor.locator('#custom-color');
+  await nextEditor.waitForFunction((color) => document.querySelector('#custom-color')?.value === color,
+    outlineColor.toLowerCase(), { timeout: 5000 });
+  assert.equal(await nextPicker.inputValue(), outlineColor.toLowerCase());
+  await Promise.all([nextEditor.waitForEvent('close'), nextEditor.locator('#btn-close-editor').click()]);
+  console.log('[Chromium] Reopened crop, recovered pixels, outline and frame widths, opaque Cover, and remembered custom color passed.');
 } finally {
   if (context) await context.close();
   await new Promise((resolve) => server.close(resolve));
