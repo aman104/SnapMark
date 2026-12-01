@@ -14,7 +14,7 @@ import {
   getMockCaptureMetadata,
   parseEditorStateFromSearch,
 } from '../shared/mock-captures';
-import { updateUserSettings } from '../shared/settings';
+import { loadUserSettings, normalizeAnnotationColor, updateUserSettings } from '../shared/settings';
 import type {
   AnnotationColor,
   AnnotationItem,
@@ -213,8 +213,9 @@ export function initEditor(
   let lastProcessedMoveEvent: MouseEvent | null = null;
   let lastProcessedUpEvent: MouseEvent | null = null;
   let annotationSeq = 0;
+  let colorChosen = false;
 
-  for (const eventType of ['mousedown', 'click', 'keydown', 'input', 'paste']) {
+  for (const eventType of ['mousedown', 'click', 'keydown', 'input', 'change', 'paste']) {
     container.addEventListener(eventType, (event) => {
       if (closingAfterDownload) {
         event.preventDefault();
@@ -323,6 +324,7 @@ export function initEditor(
       redrawCanvasOnly();
       options.onStateChange?.(state);
       toolbarRefreshPending = true;
+      if (toolbarTarget.id === 'custom-color') return;
       if (!toolbarPointerDown) {
         const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.editor-toolbar button'));
         const buttonIndex = buttons.indexOf(toolbarTarget.closest('button') as HTMLButtonElement);
@@ -499,17 +501,18 @@ export function initEditor(
 
   function notifyAndRender(): void {
     const active = document.activeElement;
-    const focusedButton = active instanceof HTMLButtonElement && active.closest('.editor-toolbar')
+    const focusedControl = active instanceof HTMLElement &&
+      active.matches('button, #custom-color') && active.closest('.editor-toolbar')
       ? { id: active.id, data: { ...active.dataset } }
       : null;
     toolbarRefreshPending = false;
     render();
-    if (focusedButton && !activeTextDraft) {
-      const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.editor-toolbar button'));
-      const replacement = focusedButton.id
-        ? buttons.find((button) => button.id === focusedButton.id)
-        : buttons.find((button) => Object.keys(focusedButton.data).length > 0 &&
-            Object.entries(focusedButton.data).every(([key, value]) => button.dataset[key] === value));
+    if (focusedControl && !activeTextDraft) {
+      const controls = Array.from(container.querySelectorAll<HTMLElement>('.editor-toolbar button, .editor-toolbar #custom-color'));
+      const replacement = focusedControl.id
+        ? controls.find((control) => control.id === focusedControl.id)
+        : controls.find((control) => Object.keys(focusedControl.data).length > 0 &&
+            Object.entries(focusedControl.data).every(([key, value]) => control.dataset[key] === value));
       replacement?.focus();
     }
     options.onStateChange?.(state);
@@ -674,6 +677,8 @@ export function initEditor(
     return `
       <div id="color-picker" class="color-swatch-tray" role="group" aria-label="Annotation color palette">
         ${swatchesHtml}
+        <input type="color" id="custom-color" aria-label="Custom color" title="Custom color"
+          value="${state.activeColor.toLowerCase()}" />
       </div>
       ${lineSubtypeHtml}
       ${strokeWidthHtml}
@@ -925,9 +930,9 @@ export function initEditor(
     const oldToolbar = container.querySelector<HTMLElement>('.editor-toolbar');
     if (!oldToolbar) return;
     const focused = document.activeElement;
-    const buttons = Array.from(oldToolbar.querySelectorAll<HTMLButtonElement>('button'));
-    const focusIndex = focused instanceof HTMLButtonElement ? buttons.indexOf(focused) : -1;
-    const focusId = focusIndex >= 0 && focused instanceof HTMLButtonElement ? focused.id : '';
+    const controls = Array.from(oldToolbar.querySelectorAll<HTMLElement>('button, #custom-color'));
+    const focusIndex = focused instanceof HTMLElement ? controls.indexOf(focused) : -1;
+    const focusId = focusIndex >= 0 ? controls[focusIndex].id : '';
     const template = document.createElement('template');
     template.innerHTML = renderToolbarHtml().trim();
     const replacement = template.content.firstElementChild;
@@ -935,8 +940,8 @@ export function initEditor(
     oldToolbar.replaceWith(replacement);
     bindToolbarAndStageEvents(true);
     if (focusIndex >= 0) {
-      const replacementButtons = Array.from(replacement.querySelectorAll<HTMLButtonElement>('button'));
-      (replacementButtons.find((button) => focusId && button.id === focusId) ?? replacementButtons[focusIndex])?.focus();
+      const replacementControls = Array.from(replacement.querySelectorAll<HTMLElement>('button, #custom-color'));
+      (replacementControls.find((control) => focusId && control.id === focusId) ?? replacementControls[focusIndex])?.focus();
     }
     options.onStateChange?.(state);
   }
@@ -1045,7 +1050,10 @@ export function initEditor(
     refreshToolbarOnly();
   }
 
-  function setColor(color: AnnotationColor): void {
+  function setColor(value: unknown): void {
+    const color = normalizeAnnotationColor(value);
+    if (!color) return;
+    colorChosen = true;
     state.activeColor = color;
     if (state.selectedAnnotationId) {
       const target = state.annotations.find(
@@ -1057,7 +1065,9 @@ export function initEditor(
       }
     }
     void updateUserSettings({ activeColor: color });
-    notifyAndRender();
+    toolbarRefreshPending = false;
+    redrawCanvasOnly();
+    refreshToolbarOnly();
   }
 
   function setStrokeWidth(width: StrokeWidth): void {
@@ -1291,7 +1301,7 @@ export function initEditor(
     const toolbar = container.querySelector<HTMLElement>('.editor-toolbar');
     const scheduleToolbarRefresh = (): void => {
       setTimeout(() => {
-        if (toolbarRefreshPending) {
+        if (toolbarRefreshPending && document.activeElement?.id !== 'custom-color') {
           toolbarRefreshPending = false;
           refreshToolbarOnly();
         }
@@ -1353,12 +1363,13 @@ export function initEditor(
       .querySelectorAll<HTMLButtonElement>('.color-swatch')
       .forEach((btn) => {
         btn.addEventListener('click', () => {
-          const color = btn.dataset.color as AnnotationColor | undefined;
-          if (color) {
-            setColor(color);
-          }
+          setColor(btn.dataset.color);
         });
       });
+
+    const colorPicker = container.querySelector<HTMLInputElement>('#custom-color');
+    colorPicker?.addEventListener('change', () => setColor(colorPicker.value));
+    colorPicker?.addEventListener('blur', scheduleToolbarRefresh);
 
     container
       .querySelectorAll<HTMLButtonElement>('[data-stroke-width]')
@@ -2199,10 +2210,14 @@ export function initEditor(
   }
 
   async function hydrateFromStorageAndIndexedDb(): Promise<void> {
+    if (captureIdParam || parsed.state === 'empty') {
+      const settings = await loadUserSettings();
+      if (!colorChosen) state.activeColor = settings.activeColor;
+      if (!captureIdParam) refreshToolbarOnly();
+    }
     if (captureIdParam) {
-      // Every new screenshot starts with fresh default toolbar selections
+      // Other toolbar controls start at their defaults on each new screenshot.
       state.activeTool = DEFAULT_USER_SETTINGS.activeTool;
-      state.activeColor = DEFAULT_USER_SETTINGS.activeColor;
       state.strokeWidth = DEFAULT_USER_SETTINGS.strokeWidth;
       state.lineStrokeWidth = DEFAULT_LINE_STROKE_WIDTH;
       state.lineSubtype = 'highlighter';
@@ -2274,10 +2289,11 @@ export function initEditor(
       return;
     }
     const target = event.target as HTMLElement | null;
+    const undoShortcut = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z';
     if (
       target &&
       (target.tagName === 'TEXTAREA' ||
-        target.tagName === 'INPUT' ||
+        (target.tagName === 'INPUT' && !(target.id === 'custom-color' && undoShortcut)) ||
         target.isContentEditable)
     ) {
       return;
@@ -2293,7 +2309,7 @@ export function initEditor(
       return;
     }
 
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+    if (undoShortcut) {
       event.preventDefault();
       undo();
       return;

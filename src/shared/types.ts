@@ -14,13 +14,7 @@ export type RedactionMode = 'blur' | 'cover';
 
 export type StrokeWidth = 2 | 4 | 8;
 
-export type AnnotationColor =
-  | '#FF3B30'
-  | '#FFCC00'
-  | '#34C759'
-  | '#007AFF'
-  | '#FFFFFF'
-  | '#1C1C1E';
+export type AnnotationColor = `#${string}`;
 
 export interface CssRect {
   x: number;

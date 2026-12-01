@@ -12,6 +12,7 @@ export const ANNOTATION_COLORS: readonly ColorSwatchOption[] = [
   { hex: '#007AFF', label: 'Blue (Electric Blue)' },
   { hex: '#FFFFFF', label: 'White (Pure White)' },
   { hex: '#1C1C1E', label: 'Dark (Carbon Dark)' },
+  { hex: '#EC7886', label: 'Pink' },
 ] as const;
 
 export interface StrokeWidthOption {

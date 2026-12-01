@@ -50,8 +50,10 @@ describe('Task 013: Editor IndexedDB Blob consumption, immediate purge, and sett
 
     await saveCaptureSession(session);
     await updateUserSettings({
-      activeColor: '#34C759',
-      strokeWidth: 8,
+      activeTool: 'text',
+      activeColor: '#12AB34',
+      strokeWidth: 2,
+      textStyleMode: 'outline',
     });
 
     const container = document.createElement('div');
@@ -71,15 +73,26 @@ describe('Task 013: Editor IndexedDB Blob consumption, immediate purge, and sett
     expect(canvas?.style.width).toBe('1440px');
     expect(canvas?.style.height).toBe('900px');
 
-    // Every new capture resets toolbar choices to fresh defaults (ignores previous saved choices)
+    // The color is restored; the drawing tool and its other controls start at their defaults.
     expect(controller.getState().activeTool).toBe('arrow');
-    expect(controller.getState().activeColor).toBe('#FF3B30');
+    expect(controller.getState().activeColor).toBe('#12AB34');
+    expect(container.querySelector<HTMLInputElement>('#custom-color')?.value).toBe('#12ab34');
     expect(controller.getState().strokeWidth).toBe(8);
     expect(controller.getState().textStyleMode).toBe('plain');
 
     // Temporary record in IndexedDB is immediately purged!
     expect(await getCaptureSession('cap_live_viewport_1')).toBeNull();
     expect(await listCaptureSessionIds()).toEqual([]);
+  });
+
+  it('keeps a color selected locally while the empty editor loads saved preferences', async () => {
+    await updateUserSettings({ activeColor: '#007AFF' });
+    const container = document.createElement('div');
+    const controller = initEditor(container, { initialSearch: '?state=empty' });
+    controller.setColor('#EC7886');
+    await controller.ready;
+    expect(controller.getState().activeColor).toBe('#EC7886');
+    expect(container.querySelector('[data-color="#EC7886"]')?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('transitions to the empty fallback state when ?captureId= was already purged or does not exist', async () => {
