@@ -1,7 +1,9 @@
 import type {
   AnnotationItem,
   ArrowAnnotation,
+  CssRect,
   LineAnnotation,
+  RedactionAnnotation,
   TextAnnotation,
 } from '../shared/types';
 
@@ -10,6 +12,83 @@ export type EndpointHandleRole = 'start' | 'end';
 export interface Point2D {
   x: number;
   y: number;
+}
+
+export type RectangleHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+export function getRectangleHandles({ x, y, width, height }: CssRect): Array<[RectangleHandle, Point2D]> {
+  const right = x + width;
+  const bottom = y + height;
+  const midX = x + width / 2;
+  const midY = y + height / 2;
+  return [
+    ['nw', { x, y }],
+    ['ne', { x: right, y }],
+    ['se', { x: right, y: bottom }],
+    ['sw', { x, y: bottom }],
+    ['n', { x: midX, y }],
+    ['e', { x: right, y: midY }],
+    ['s', { x: midX, y: bottom }],
+    ['w', { x, y: midY }],
+  ];
+}
+
+export function hitTestRectangleHandle(
+  rect: CssRect,
+  point: Point2D,
+  tolerance: number,
+  bounds?: Pick<CssRect, 'width' | 'height'>,
+): RectangleHandle | null {
+  let handle: RectangleHandle | null = null;
+  let nearest = tolerance;
+  for (const [role, anchor] of getRectangleHandles(rect)) {
+    if (bounds && (anchor.x < 0 || anchor.y < 0 || anchor.x > bounds.width || anchor.y > bounds.height)) continue;
+    const distance = Math.hypot(point.x - anchor.x, point.y - anchor.y);
+    if (distance <= tolerance && (handle === null || distance < nearest)) {
+      handle = role;
+      nearest = distance;
+    }
+  }
+  return handle;
+}
+
+export function resizeRectangle(
+  rect: CssRect,
+  handle: RectangleHandle,
+  delta: Point2D,
+  bounds: Pick<CssRect, 'width' | 'height'>,
+  minimum: number,
+): CssRect {
+  let { x, y } = rect;
+  const originalRight = x + rect.width;
+  const originalBottom = y + rect.height;
+  let right = originalRight;
+  let bottom = originalBottom;
+  // Preserve any edge outside the crop until the user moves that edge back in.
+  if (handle.includes('w')) x = Math.max(Math.min(0, x), Math.min(right - minimum, x + delta.x));
+  if (handle.includes('e')) right = Math.min(Math.max(bounds.width, right), Math.max(x + minimum, right + delta.x));
+  if (handle.includes('n')) y = Math.max(Math.min(0, y), Math.min(bottom - minimum, y + delta.y));
+  if (handle.includes('s')) bottom = Math.min(Math.max(bounds.height, bottom), Math.max(y + minimum, bottom + delta.y));
+  return {
+    x,
+    y,
+    width: x === rect.x && right === originalRight ? rect.width : right - x,
+    height: y === rect.y && bottom === originalBottom ? rect.height : bottom - y,
+  };
+}
+
+export function hitTestRedaction(annotations: AnnotationItem[], { x, y }: Point2D): RedactionAnnotation | null {
+  let blur: RedactionAnnotation | null = null;
+  for (let i = annotations.length - 1; i >= 0; i--) {
+    const item = annotations[i];
+    if (
+      item.type !== 'redaction' ||
+      x < item.x || x > item.x + item.width || y < item.y || y > item.y + item.height
+    ) continue;
+    if (item.mode === 'cover') return item;
+    blur ??= item;
+  }
+  return blur;
 }
 
 export const DEFAULT_HANDLE_HIT_RADIUS_CSS = 10;
@@ -154,6 +233,18 @@ export function hitTestAnnotationBody(
         if (back >= 0 && back <= head.length && lateral <= head.halfWidth * back / head.length) {
           return item;
         }
+      }
+    } else if (item.type === 'rectangle') {
+      const { x, y, width, height, strokeWidth } = item;
+      const dx = cssX - x;
+      const dy = cssY - y;
+      const tolerance = strokeWidth / 2 + 6;
+      if (
+        dx >= -tolerance && dx <= width + tolerance &&
+        dy >= -tolerance && dy <= height + tolerance &&
+        Math.min(Math.abs(dx), Math.abs(dx - width), Math.abs(dy), Math.abs(dy - height)) <= tolerance
+      ) {
+        return item;
       }
     } else if (item.type === 'text') {
       const bounds = getTextAnnotationBounds(item);

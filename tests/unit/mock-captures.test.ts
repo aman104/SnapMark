@@ -29,7 +29,7 @@ describe('Task 003: Shared types, constants, and mock capture fixtures', () => {
     expect(HIGHLIGHTER_ALPHA).toBe(0.35);
   });
 
-  it('provides the 6 annotation colors starting with Signal Red #FF3B30 and 3 stroke widths', () => {
+  it('provides the seven annotation swatches and three stroke widths', () => {
     expect(ANNOTATION_COLORS.map((c) => c.hex)).toEqual([
       '#FF3B30',
       '#FFCC00',
@@ -37,6 +37,7 @@ describe('Task 003: Shared types, constants, and mock capture fixtures', () => {
       '#007AFF',
       '#FFFFFF',
       '#1C1C1E',
+      '#EC7886',
     ]);
     expect(STROKE_WIDTHS.map((s) => s.value)).toEqual([8, 4, 2]);
   });

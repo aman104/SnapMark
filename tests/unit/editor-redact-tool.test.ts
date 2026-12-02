@@ -15,8 +15,8 @@ function openEditor() {
   return { button, canvas, outline, controller, redactions, onDownloadPng };
 }
 
-function mouse(target: EventTarget, name: string, clientX: number, clientY: number, button = 0) {
-  target.dispatchEvent(new MouseEvent(name, { bubbles: true, clientX, clientY, button }));
+function mouse(target: EventTarget, name: string, clientX: number, clientY: number, button = 0, shiftKey = false) {
+  target.dispatchEvent(new MouseEvent(name, { bubbles: true, clientX, clientY, button, shiftKey }));
 }
 
 describe('Redact tool', () => {
@@ -121,6 +121,10 @@ describe('Redact tool', () => {
       expect(redactions()).toEqual([]);
       expect(controller.getState().historyStack).toHaveLength(originalHistory);
       expect(outline().hidden).toBe(true);
+      if (action === 'tool change') {
+        expect(button('#btn-download-png').disabled).toBe(true);
+        controller.setTool('arrow');
+      }
       expect(button('#btn-download-png').disabled).toBe(false);
     },
   );
@@ -142,5 +146,57 @@ describe('Redact tool', () => {
     expect(canvas().style.visibility).toBe('');
     expect(document.querySelector<HTMLElement>('#redact-preview-status')?.hidden).toBe(true);
     expect(button('#btn-download-png').disabled).toBe(false);
+  });
+
+  it('moves and resizes existing effects, keeps Cover committed during edits, and records one change per gesture', () => {
+    const { button, canvas, outline, controller, redactions, onDownloadPng } = openEditor();
+    const drag = (x1: number, y1: number, x2: number, y2: number, shiftKey = false) => {
+      mouse(canvas(), 'mousedown', x1, y1, 0, shiftKey);
+      mouse(window, 'mouseup', x2, y2);
+    };
+    drag(50, 50, 150, 150);
+    button('[data-redact-mode="cover"]').click();
+    drag(100, 100, 200, 200, true);
+    const original = redactions()[1];
+    const historySize = controller.getState().historyStack.length;
+    drag(128, 128, 128, 128);
+    expect(controller.getState().selectedAnnotationId).toBe(original.id);
+    expect(button('[data-redact-mode="cover"]').getAttribute('aria-pressed')).toBe('true');
+    expect(controller.getState().historyStack).toHaveLength(historySize);
+
+    mouse(canvas(), 'mousedown', 149, 149);
+    mouse(window, 'mousemove', 179, 179);
+    expect(redactions()[1]).toEqual(original);
+    expect(outline().hidden).toBe(false);
+    expect(button('#btn-download-png').disabled).toBe(true);
+    button('#btn-download-png').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(onDownloadPng).not.toHaveBeenCalled();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    mouse(window, 'mouseup', 179, 179);
+    expect(redactions()[1]).toEqual(original);
+    expect(controller.getState().historyStack).toHaveLength(historySize);
+
+    const canvasBounds = vi.spyOn(canvas(), 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 960, 580));
+    mouse(canvas(), 'mousedown', 149, 149);
+    canvasBounds.mockReturnValue(new DOMRect(0, 1, 960, 580));
+    mouse(window, 'mouseup', 179, 179);
+    canvasBounds.mockRestore();
+    expect(redactions()[1]).toEqual({ ...original, x: 130, y: 130 });
+    drag(230, 230, 260, 250);
+    expect(redactions()[1]).toEqual({ ...original, x: 130, y: 130, width: 130, height: 120 });
+    expect(controller.getState().historyStack).toHaveLength(historySize + 2);
+    controller.undo();
+    expect(redactions()[1]).toEqual({ ...original, x: 130, y: 130 });
+    button('[data-redact-mode="blur"]').click();
+    expect(redactions()[1]).toMatchObject({ id: original.id, mode: 'blur' });
+    controller.undo();
+    expect(redactions()[1]).toMatchObject({ id: original.id, mode: 'cover' });
+    button('#btn-delete-selected').click();
+    expect(redactions()).toHaveLength(1);
+    controller.undo();
+    expect(redactions()[1]).toEqual({ ...original, x: 130, y: 130 });
+    drag(80, 80, 100, 80);
+    expect(redactions()[0]).toMatchObject({ x: 70, y: 50, mode: 'blur' });
   });
 });

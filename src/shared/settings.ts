@@ -1,8 +1,4 @@
-import {
-  ANNOTATION_COLORS,
-  DEFAULT_USER_SETTINGS,
-  STROKE_WIDTHS,
-} from './constants';
+import { DEFAULT_USER_SETTINGS, STROKE_WIDTHS } from './constants';
 import type {
   AnnotationColor,
   EditorTool,
@@ -19,10 +15,8 @@ const VALID_TOOLS: ReadonlySet<EditorTool> = new Set([
   'text',
   'step',
   'pen',
+  'rectangle',
 ]);
-const VALID_COLORS: ReadonlySet<AnnotationColor> = new Set(
-  ANNOTATION_COLORS.map((c) => c.hex),
-);
 const VALID_STROKE_WIDTHS: ReadonlySet<StrokeWidth> = new Set(
   STROKE_WIDTHS.map((s) => s.value),
 );
@@ -36,6 +30,13 @@ let inMemoryFallbackSettings: UserSettings = { ...DEFAULT_USER_SETTINGS };
 let settingsMutationQueue: Promise<UserSettings> = Promise.resolve({
   ...DEFAULT_USER_SETTINGS,
 });
+
+export function normalizeAnnotationColor(value: unknown): AnnotationColor | undefined {
+  if (typeof value !== 'string' || value.length !== 7 || !/^#[0-9a-f]{6}$/i.test(value)) {
+    return undefined;
+  }
+  return value.toUpperCase() as AnnotationColor;
+}
 
 export function sanitizeUserSettings(raw: unknown): UserSettings {
   if (!raw || typeof raw !== 'object') {
@@ -63,11 +64,8 @@ export function sanitizeUserSettings(raw: unknown): UserSettings {
       ? (candidate.activeTool as EditorTool)
       : DEFAULT_USER_SETTINGS.activeTool;
 
-  const activeColor =
-    typeof candidate.activeColor === 'string' &&
-    VALID_COLORS.has(candidate.activeColor as AnnotationColor)
-      ? (candidate.activeColor as AnnotationColor)
-      : DEFAULT_USER_SETTINGS.activeColor;
+  const activeColor = normalizeAnnotationColor(candidate.activeColor) ??
+    DEFAULT_USER_SETTINGS.activeColor;
 
   const strokeWidth =
     typeof candidate.strokeWidth === 'number' &&

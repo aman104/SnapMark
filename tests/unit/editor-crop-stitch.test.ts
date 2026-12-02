@@ -173,6 +173,7 @@ describe('Editor Physical DPI Cropping and Multi-Frame Scroll Stitching (Task 01
     expect(state.captureMode).toBe('fullpage');
     expect(state.prototypeState).toBe('max-height-warning');
     expect(state.framePlacements).toHaveLength(3);
+    const sourcePlacements = state.framePlacements;
 
     // Canvas physical pixel dimensions match 1440x2250 @2x = 2880x4500
     const canvas = root.querySelector<HTMLCanvasElement>('#editor-canvas');
@@ -189,5 +190,17 @@ describe('Editor Physical DPI Cropping and Multi-Frame Scroll Stitching (Task 01
     // IndexedDB record was immediately purged after loading onto canvas
     const afterConsume = await getCaptureSession('cap_live_fullpage_maxheight');
     expect(afterConsume).toBeNull();
+
+    controller.setTool('crop');
+    canvas!.dispatchEvent(new MouseEvent('mousedown', { clientX: 100, clientY: 800, button: 0 }));
+    canvas!.dispatchEvent(new MouseEvent('mousemove', { clientX: 1100, clientY: 1800 }));
+    canvas!.dispatchEvent(new MouseEvent('mouseup', { clientX: 1100, clientY: 1800 }));
+    root.querySelector<HTMLButtonElement>('#btn-apply-crop')!.click();
+    expect(root.querySelector<HTMLCanvasElement>('#editor-canvas')?.height).toBe(2000);
+
+    controller.setTool('crop');
+    expect(root.querySelector<HTMLCanvasElement>('#editor-canvas')?.height).toBe(4500);
+    expect(controller.getState().cropDraftRect).toEqual({ x: 100, y: 800, width: 1000, height: 1000 });
+    expect(controller.getState().framePlacements).toBe(sourcePlacements);
   });
 });
