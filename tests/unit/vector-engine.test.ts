@@ -4,7 +4,10 @@ import {
   applyShiftHorizontalLock,
   hitTestAnnotationBody,
   hitTestEndpointHandle,
+  hitTestRectangleHandle,
+  hitTestRedaction,
   moveAnnotationByDelta,
+  resizeRectangle,
   updateAnnotationEndpoint,
 } from '../../src/editor/vector-engine';
 import type {
@@ -12,6 +15,7 @@ import type {
   ArrowAnnotation,
   LineAnnotation,
   RectangleAnnotation,
+  RedactionAnnotation,
   TextAnnotation,
 } from '../../src/shared/types';
 
@@ -103,6 +107,30 @@ describe('Vector Engine Geometry, Hit-Testing, Shift Lock & UndoHistoryStack (Ta
     expect(hitTestAnnotationBody([rectangle], 7, 65)).toBeNull();
     const moved = moveAnnotationByDelta(rectangle, -10, 5);
     expect(moved).toEqual({ ...rectangle, x: 10, y: 35 });
+  });
+
+  it('resizes around fixed edges without shrinking a clipped rectangle on the opposite side', () => {
+    const clipped = { x: -18, y: 30, width: 42, height: 20 };
+    const bounds = { width: 100, height: 100 };
+    expect(hitTestRectangleHandle(clipped, { x: 0, y: 30 }, 20, bounds)).toBe('n');
+    expect(hitTestRectangleHandle(clipped, { x: 24, y: 50 }, 6, bounds)).toBe('se');
+    expect(resizeRectangle(clipped, 'se', { x: 13, y: 80 }, bounds, 1))
+      .toEqual({ x: -18, y: 30, width: 55, height: 70 });
+
+    const small = { x: 20, y: 20, width: 4, height: 5 };
+    expect(hitTestRectangleHandle(small, { x: 20, y: 20 }, 6, bounds)).toBe('nw');
+    expect(resizeRectangle(small, 'nw', { x: 20, y: 20 }, bounds, 1))
+      .toEqual({ x: 23, y: 24, width: 1, height: 1 });
+  });
+
+  it('hit-tests redactions in visible layer order', () => {
+    const olderCover: RedactionAnnotation = {
+      id: 'old', type: 'redaction', mode: 'cover', x: 10, y: 10, width: 20, height: 20,
+    };
+    const newerCover = { ...olderCover, id: 'new' };
+    const blur = { ...olderCover, id: 'blur', mode: 'blur' as const };
+    expect(hitTestRedaction([olderCover, newerCover, blur], { x: 15, y: 15 })).toBe(newerCover);
+    expect(hitTestRedaction([olderCover, blur], { x: 40, y: 40 })).toBeNull();
   });
 
   it('updates arrow or line endpoints with optional Shift horizontal lock and translates items by delta', () => {

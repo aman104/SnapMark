@@ -340,6 +340,8 @@ try {
     await dragImageRect([416, 128, 544, 180]);
     assert.notDeepEqual(await sampleLineCenter(), lineBackground, 'the line under Cover must be present in the preview');
     await redactionEditor.locator('#tool-redact').click();
+    const redactDisplay = await redactionCanvas.boundingBox();
+    assert.equal(redactDisplay.y % 1, 0, 'Redact canvas must align to the test pointer pixel grid');
     const blurButton = redactionEditor.getByRole('button', { name: 'Blur', exact: true });
     const coverButton = redactionEditor.getByRole('button', { name: 'Cover', exact: true });
     const downloadButton = redactionEditor.locator('#btn-download-png');
@@ -350,8 +352,24 @@ try {
         'both redaction modes and Download PNG must fit on the narrow toolbar');
     }
     await dragImageRect(blur);
+    await dragImageRect([378, 90, 526, 184]);
+    await dragImageRect([430, 140, 448, 154]);
+    assert.equal(await redactionEditor.locator('[data-outline-handle]').count(), 8);
+    await dragImageRect([544, 198, 568, 216]);
+    const editedEdges = await redactionEditor.locator('[data-outline-handle="nw"], [data-outline-handle="se"]')
+      .evaluateAll((handles, { width, height }) => handles.flatMap((handle) => [
+        Math.round(parseFloat(handle.style.left) * width / 100),
+        Math.round(parseFloat(handle.style.top) * height / 100),
+      ]), { width: imageWidth, height: imageHeight });
+    assert.deepEqual(editedEdges, covers[0], 'the edited effect must have the intended image coordinates');
     await coverButton.click();
-    for (const rect of covers) await dragImageRect(rect);
+    assert.equal(await coverButton.getAttribute('aria-pressed'), 'true', 'the edited effect must switch to Cover');
+    await redactionEditor.keyboard.down('Shift');
+    try {
+      await dragImageRect(covers[1]);
+    } finally {
+      await redactionEditor.keyboard.up('Shift');
+    }
     await dragImageRect([120, 310, 244, 376], async () => {
       assert.equal(await downloadButton.isDisabled(), true, 'redaction drag must disable download');
       await redactionEditor.keyboard.press('Escape');
@@ -472,8 +490,13 @@ try {
   await waitForFramedCanvas(firstCrop[2] - firstCrop[0], firstCrop[3] - firstCrop[1]);
   // The first crop fits at 1x. These coordinates are relative to that crop.
   assert.equal((await framedCanvas.boundingBox()).width, firstCrop[2] - firstCrop[0]);
-  await dragCanvas(framedEditor, 120, 100, 240, 200);
-  await framedEditor.keyboard.press('Escape');
+  await dragCanvas(framedEditor, 120, 100, 226, 184);
+  assert.equal(await framedEditor.locator('[data-outline-handle]').count(), 8);
+  await dragCanvas(framedEditor, 226, 184, 238, 196, async () => {
+    assert.equal(await downloadButton.isDisabled(), true, 'resizing an outline must disable download');
+    await framedEditor.keyboard.press('Escape');
+  });
+  await dragCanvas(framedEditor, 226, 184, 240, 200);
   await framedCanvas.click({ position: { x: 180, y: 100 } });
   await framedEditor.locator('[data-stroke-width="2"]').click();
   await framedEditor.locator('#custom-color').evaluate((input, color) => {
@@ -490,6 +513,12 @@ try {
   const height = (expandedCrop[3] - expandedCrop[1]) * dpr;
   await waitForFramedCanvas(width / dpr, height / dpr);
   assert.equal(await downloadButton.isEnabled(), true, 'applying the expanded crop must enable downloads');
+  const framedBox = await framedCanvas.boundingBox();
+  await framedCanvas.click({ position: {
+    x: (260 - expandedCrop[0]) * framedBox.width / (width / dpr),
+    y: (180 - expandedCrop[1]) * framedBox.height / (height / dpr),
+  } });
+  assert.equal(await framedEditor.locator('[data-outline-handle]').count(), 8, 'selected rectangle handles must remain visible in the editor');
   const framedPng = await downloadPng(framedEditor);
 
   const borderThickness = 4 * dpr;
@@ -505,6 +534,9 @@ try {
     { name: 'left marker', point: outputPoint(64, 134), color: '#196C53', matchesSource: true },
     { name: 'top marker', point: outputPoint(134, 64), color: '#7242A6', matchesSource: true },
     { name: 'outline interior', point: outputPoint(260, 220), matchesSource: true },
+    { name: 'position of outline before resizing', point: outputPoint(306, 264), matchesSource: true },
+    { name: 'bottom edge after resizing', point: outputPoint(260, 280), color: outlineColor },
+    { name: 'UI handle must not appear in PNG', point: outputPoint(320, 282), matchesSource: true },
     ...borderSections.flatMap(([side, x, y, dx, dy]) => [
       ...Array.from({ length: borderThickness }, (_, index) => ({
         name: `${side} border, pixel ${index + 1}`,

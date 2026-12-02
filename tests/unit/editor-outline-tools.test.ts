@@ -103,4 +103,23 @@ describe('Rectangle and image border', () => {
     undo();
     expect(border()).toBeNull();
   });
+
+  it('resizes a selected rectangle without changing its id or style and can undo the result', () => {
+    const { button, canvas, editor, rectangles } = openEditor();
+    mouse(canvas(), 'mousedown', 40, 35);
+    mouse(window, 'mouseup', 150, 100);
+    const original = rectangles()[0];
+    const historySize = editor.getState().historyStack.length;
+
+    mouse(canvas(), 'mousedown', 40, 35);
+    mouse(window, 'mousemove', 20, 10);
+    expect(rectangles()[0]).toEqual(original);
+    expect(button('#btn-download-png').disabled).toBe(true);
+    mouse(window, 'mouseup', 20, 10);
+    expect(rectangles()[0]).toEqual({ ...original, x: 20, y: 10, width: 130, height: 90 });
+    expect(editor.getState().historyStack).toHaveLength(historySize + 1);
+    editor.undo();
+    expect(rectangles()[0]).toEqual(original);
+    expect(button('#btn-download-png').disabled).toBe(false);
+  });
 });

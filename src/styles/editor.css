@@ -214,6 +214,24 @@
   z-index: 25;
 }
 
+#outline-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#outline-selection-handles span {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--color-accent);
+  border-radius: 2px;
+  background-color: white;
+  box-shadow: 0 0 0 1px var(--color-canvas);
+}
+
 #redact-drag-outline {
   position: absolute;
   box-sizing: border-box;
