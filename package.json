@@ -1,6 +1,6 @@
 {
   "name": "snapmark",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "SnapMark — Szybkie zrzuty kontekstowe z lekkim edytorem adnotacji (Chrome Manifest V3)",
   "type": "module",
