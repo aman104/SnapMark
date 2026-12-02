@@ -51,6 +51,24 @@
   gap: var(--space-md);
 }
 
+.editor-tool-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-hairline-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-elevated);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-md);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
 #custom-color {
   width: 24px;
   height: 24px;
