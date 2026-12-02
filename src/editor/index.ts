@@ -815,7 +815,7 @@ export function initEditor(
                 aria-label="Arrow"
                 class="toolbar-tool-btn ${state.activeTool === 'arrow' ? 'is-active' : ''}"
                 aria-pressed="${state.activeTool === 'arrow' ? 'true' : 'false'}"
-                title="Arrow (1)"
+                data-tooltip="Arrow (1)"
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M3 13L13 3M13 3H7M13 3v6" />
@@ -828,7 +828,7 @@ export function initEditor(
                 aria-label="Line / Highlighter"
                 class="toolbar-tool-btn ${state.activeTool === 'line' ? 'is-active' : ''}"
                 aria-pressed="${state.activeTool === 'line' ? 'true' : 'false'}"
-                title="Underline & Highlighter (2)"
+                data-tooltip="Underline &amp; Highlighter (2)"
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M2.5 13.5h11M4 9.5l5.5-5.5 2.5 2.5L6.5 12H4V9.5z" />
@@ -841,7 +841,7 @@ export function initEditor(
                 aria-label="Text"
                 class="toolbar-tool-btn ${state.activeTool === 'text' ? 'is-active' : ''}"
                 aria-pressed="${state.activeTool === 'text' ? 'true' : 'false'}"
-                title="Text (3)"
+                data-tooltip="Text (3)"
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M3 3.5h10M8 3.5v9M5.5 12.5h5" />
@@ -854,7 +854,7 @@ export function initEditor(
                 aria-label="Step numbers"
                 class="toolbar-tool-btn ${state.activeTool === 'step' ? 'is-active' : ''}"
                 aria-pressed="${state.activeTool === 'step' ? 'true' : 'false'}"
-                title="Step numbers 1, 2, 3... (4)"
+                data-tooltip="Step numbers 1, 2, 3... (4)"
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="8" cy="8" r="6" />
@@ -868,7 +868,7 @@ export function initEditor(
                 aria-label="Pen"
                 class="toolbar-tool-btn ${state.activeTool === 'pen' ? 'is-active' : ''}"
                 aria-pressed="${state.activeTool === 'pen' ? 'true' : 'false'}"
-                title="Freehand Pen (5)"
+                data-tooltip="Freehand Pen (5)"
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M11.5 2.5l2 2-7.5 7.5-3 .8.8-3 7.7-7.3z" />
@@ -881,7 +881,7 @@ export function initEditor(
                 aria-label="Rectangle"
                 class="toolbar-tool-btn ${state.activeTool === 'rectangle' ? 'is-active' : ''}"
                 aria-pressed="${state.activeTool === 'rectangle'}"
-                title="Rectangle"
+                data-tooltip="Rectangle"
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
                   <rect x="2.5" y="3.5" width="11" height="9" rx="0.5" />
@@ -893,7 +893,7 @@ export function initEditor(
                 aria-label="Crop"
                 class="toolbar-tool-btn ${state.activeTool === 'crop' ? 'is-active' : ''}"
                 aria-pressed="${state.activeTool === 'crop' ? 'true' : 'false'}"
-                title="Crop screenshot (C)"
+                data-tooltip="Crop screenshot (C)"
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M4.5 2v9.5H14M2 4.5h9.5V14" />
@@ -905,7 +905,7 @@ export function initEditor(
                 aria-label="Redact"
                 class="toolbar-tool-btn ${state.activeTool === 'redact' ? 'is-active' : ''}"
                 aria-pressed="${state.activeTool === 'redact'}"
-                title="Redact"
+                data-tooltip="Redact"
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="2.5" y="3.5" width="11" height="9" rx="1" />
@@ -975,6 +975,7 @@ export function initEditor(
               </button>
             </div>
           </div>
+          <div id="editor-tool-tooltip" class="editor-tool-tooltip" role="tooltip" hidden></div>
         </header>
     `;
   }
@@ -1374,8 +1375,52 @@ export function initEditor(
     return true;
   }
 
+  function hideToolTooltip(): boolean {
+    const tooltip = container.querySelector<HTMLElement>('#editor-tool-tooltip:not([hidden])');
+    if (!tooltip) return false;
+    tooltip.hidden = true;
+    tooltip.parentElement?.querySelector('[aria-describedby="editor-tool-tooltip"]')
+      ?.removeAttribute('aria-describedby');
+    return true;
+  }
+
+  function bindToolTooltips(toolbar: HTMLElement): void {
+    const tooltip = toolbar.querySelector<HTMLElement>('#editor-tool-tooltip');
+    if (!tooltip) return;
+
+    toolbar.querySelectorAll<HTMLButtonElement>('#cluster-primary-tools button[data-tooltip]').forEach((button) => {
+      const show = (): void => {
+        hideToolTooltip();
+        tooltip.textContent = button.dataset.tooltip ?? '';
+        tooltip.hidden = false;
+        button.setAttribute('aria-describedby', tooltip.id);
+
+        const bounds = button.getBoundingClientRect();
+        const width = tooltip.getBoundingClientRect().width;
+        const margin = 8;
+        const maxLeft = document.documentElement.clientWidth - width - margin;
+        const centered = bounds.left + (bounds.width - width) / 2;
+        tooltip.style.left = `${Math.max(margin, Math.min(centered, maxLeft))}px`;
+        tooltip.style.top = `${bounds.bottom + 6}px`;
+      };
+      const hide = (): void => {
+        if (button.getAttribute('aria-describedby') === tooltip.id) hideToolTooltip();
+      };
+
+      button.addEventListener('pointerenter', (event) => {
+        if (event.pointerType !== 'touch') show();
+      });
+      button.addEventListener('pointerleave', hide);
+      button.addEventListener('focus', () => {
+        if (button.matches(':focus-visible')) show();
+      });
+      button.addEventListener('blur', hide);
+    });
+  }
+
   function bindToolbarAndStageEvents(toolbarOnly = false): void {
     const toolbar = container.querySelector<HTMLElement>('.editor-toolbar');
+    if (toolbar) bindToolTooltips(toolbar);
     const scheduleToolbarRefresh = (): void => {
       setTimeout(() => {
         if (toolbarRefreshPending && document.activeElement?.id !== 'custom-color') {
@@ -2401,6 +2446,7 @@ export function initEditor(
   }
 
   const handleKeyDown = (event: KeyboardEvent): void => {
+    const dismissedTooltip = event.key === 'Escape' && hideToolTooltip();
     if (closingAfterDownload) {
       event.preventDefault();
       return;
@@ -2456,6 +2502,8 @@ export function initEditor(
       }
     }
 
+    if (dismissedTooltip) return;
+
     if (event.key === 'Escape' && state.selectedAnnotationId !== null) {
       event.preventDefault();
       state.selectedAnnotationId = null;
@@ -2485,8 +2533,14 @@ export function initEditor(
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('mousemove', handleCanvasMouseMove);
     window.addEventListener('mouseup', handleCanvasMouseUp);
-    window.addEventListener('resize', () => redrawCanvasOnly());
-    window.addEventListener('blur', cancelOutlineDrag);
+    window.addEventListener('resize', () => {
+      hideToolTooltip();
+      redrawCanvasOnly();
+    });
+    window.addEventListener('blur', () => {
+      hideToolTooltip();
+      cancelOutlineDrag();
+    });
     window.addEventListener('paste', (event: ClipboardEvent) => {
       if (closingAfterDownload) {
         event.preventDefault();
